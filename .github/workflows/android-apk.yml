@@ -4,6 +4,8 @@ on:
   push:
     branches: [ main, master ]
     tags: [ 'v*' ]
+  pull_request:
+    branches: [ main, master ]
   workflow_dispatch:
 
 permissions:
@@ -42,36 +44,51 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Restore debug keystore
+        env:
+          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
         run: |
           python3 - <<'PY'
-          import base64, os, subprocess
+          import base64, hashlib, json, os, subprocess
           b64_path = 'debug.keystore.base64'
           ks_path = 'debug.keystore'
-          restored = False
-          if os.path.isfile(b64_path):
+          encoded = ''.join(os.environ.get('DEBUG_KEYSTORE_BASE64', '').split())
+          if encoded:
               try:
-                  raw = open(b64_path, 'rb').read()
-                  decoded = base64.b64decode(raw)
-                  if len(decoded) > 100:
-                      with open(ks_path, 'wb') as out:
-                          out.write(decoded)
-                      print(f'Restored {ks_path} ({len(decoded)} bytes) from {b64_path}')
-                      restored = True
+                  decoded = base64.b64decode(encoded, validate=True)
               except Exception as exc:
-                  print(f'Could not decode {b64_path}: {exc}')
-          if not restored and not os.path.isfile(ks_path):
-              print('Generating fallback debug.keystore via keytool...')
-              subprocess.check_call([
-                  'keytool', '-genkey', '-v',
-                  '-keystore', ks_path,
-                  '-storepass', 'android',
-                  '-alias', 'androiddebugkey',
-                  '-keypass', 'android',
-                  '-keyalg', 'RSA',
-                  '-keysize', '2048',
-                  '-validity', '10000',
-                  '-dname', 'CN=Android Debug,O=Android,C=US',
-              ])
+                  raise SystemExit(f'Invalid DEBUG_KEYSTORE_BASE64 secret: {exc}')
+              with open(ks_path, 'wb') as out:
+                  out.write(decoded)
+              print(f'Restored {ks_path} ({len(decoded)} bytes) from GitHub Actions secret')
+          elif os.path.isfile(b64_path):
+              with open(b64_path, 'rb') as source:
+                  decoded = base64.b64decode(source.read(), validate=True)
+              with open(ks_path, 'wb') as out:
+                  out.write(decoded)
+              print(f'Restored {ks_path} ({len(decoded)} bytes) from {b64_path}')
+          elif not os.path.isfile(ks_path):
+              raise SystemExit('Missing stable signing key. Add DEBUG_KEYSTORE_BASE64 as a GitHub Actions secret.')
+
+          certificate = subprocess.check_output([
+              'keytool', '-exportcert', '-keystore', ks_path,
+              '-storepass', 'android', '-alias', 'androiddebugkey',
+          ])
+          actual_sha1 = hashlib.sha1(certificate).hexdigest()
+          with open('app/google-services.json', encoding='utf-8') as config_file:
+              config = json.load(config_file)
+          expected_sha1s = {
+              oauth['android_info']['certificate_hash'].lower()
+              for client in config.get('client', [])
+              for oauth in client.get('oauth_client', [])
+              if oauth.get('client_type') == 1 and 'android_info' in oauth
+          }
+          if actual_sha1 not in expected_sha1s:
+              expected = ', '.join(sorted(expected_sha1s)) or '<none>'
+              raise SystemExit(
+                  f'Signing key SHA-1 {actual_sha1} does not match Firebase Android OAuth '
+                  f'certificate hash(es): {expected}'
+              )
+          print(f'Signing certificate SHA-1 matches Firebase OAuth config: {actual_sha1}')
           PY
 
       - name: Write .env from GitHub Secrets
