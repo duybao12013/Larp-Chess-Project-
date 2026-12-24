@@ -42,13 +42,26 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Restore debug keystore
+        env:
+          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
         run: |
           python3 - <<'PY'
           import base64, os, subprocess
           b64_path = 'debug.keystore.base64'
           ks_path = 'debug.keystore'
           restored = False
-          if os.path.isfile(b64_path):
+          secret_b64 = os.environ.get('DEBUG_KEYSTORE_BASE64', '').strip()
+          if secret_b64:
+              try:
+                  decoded = base64.b64decode(secret_b64)
+                  if len(decoded) > 100:
+                      with open(ks_path, 'wb') as out:
+                          out.write(decoded)
+                      print(f'Restored {ks_path} ({len(decoded)} bytes) from DEBUG_KEYSTORE_BASE64 secret')
+                      restored = True
+              except Exception as exc:
+                  print(f'Could not decode DEBUG_KEYSTORE_BASE64 secret: {exc}')
+          if not restored and os.path.isfile(b64_path):
               try:
                   raw = open(b64_path, 'rb').read()
                   decoded = base64.b64decode(raw)
