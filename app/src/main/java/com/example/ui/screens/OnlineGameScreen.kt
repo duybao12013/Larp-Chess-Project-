@@ -1,0 +1,354 @@
+package com.example.ui.screens
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Flag
+import androidx.compose.material.icons.rounded.Handshake
+import androidx.compose.material.icons.rounded.SwapVert
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.chess.BotCatalog
+import com.example.chess.ChessEngine
+import com.example.chess.GameStatus
+import com.example.chess.PieceColor
+import com.example.chess.Square
+import com.example.data.AppPreferences
+import com.example.data.FirestoreRepository
+import com.example.data.LarpStylePack
+import com.example.data.OnlineMatch
+import com.example.ui.ChessFeedback
+import com.example.ui.LarpStrings
+import com.example.ui.SfxType
+import com.example.ui.components.ChessBoardView
+import com.example.ui.theme.BlunderRed
+import com.example.ui.theme.ElectricBlue
+import com.example.ui.theme.JetBrainsMonoFamily
+import kotlinx.coroutines.launch
+
+@Composable
+fun OnlineGameScreen(
+    matchId: String,
+    currentUid: String,
+    strings: LarpStrings,
+    prefs: AppPreferences,
+    repo: FirestoreRepository,
+    feedback: ChessFeedback,
+    onBack: () -> Unit,
+    onShowMessage: (String) -> Unit
+) {
+    BackHandler(onBack = onBack)
+    val scope = rememberCoroutineScope()
+    val clipboard = LocalClipboardManager.current
+
+    val matchFlow = remember(matchId) { repo.observeMatch(matchId) }
+    val match by matchFlow.collectAsState(initial = null)
+    var selectedSq by remember { mutableStateOf<Square?>(null) }
+    var legalTargets by remember { mutableStateOf<Set<Square>>(emptySet()) }
+    var flipped by remember { mutableStateOf(false) }
+
+    val m = match
+    LaunchedEffect(m?.whiteUid) {
+        if (m != null && m.whiteUid != currentUid) flipped = true
+    }
+
+    Column(
+        modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) {
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+            }
+            Text(
+                text = strings.playOnline,
+                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.weight(1f)
+            )
+            if (m != null) {
+                Surface(shape = RoundedCornerShape(10.dp), color = ElectricBlue.copy(alpha = 0.2f)) {
+                    Text(
+                        text = m.joinCode,
+                        fontFamily = JetBrainsMonoFamily,
+                        fontWeight = FontWeight.Bold,
+                        color = ElectricBlue,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                    )
+                }
+            }
+        }
+
+        if (m == null) {
+            Column(
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+            }
+            return@Column
+        }
+
+        if (m.status == "WAITING") {
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, ElectricBlue.copy(alpha = 0.45f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    CircularProgressIndicator(color = ElectricBlue)
+                    Text(strings.waitingForOpponent, style = MaterialTheme.typography.titleLarge)
+                    Text(
+                        text = m.joinCode,
+                        fontFamily = JetBrainsMonoFamily,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 36.sp,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Button(
+                        onClick = {
+                            clipboard.setText(AnnotatedString(m.joinCode))
+                            onShowMessage(strings.copied)
+                        },
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(Icons.Rounded.ContentCopy, contentDescription = null)
+                        Spacer(Modifier.width(6.dp))
+                        Text(strings.copy)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            scope.launch {
+                                repo.cancelWaitingMatch(m.docId)
+                                onBack()
+                            }
+                        },
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text(if (strings.isVi) "Hủy phòng" else "Cancel Room")
+                    }
+                }
+            }
+            return@Column
+        }
+
+        val state = remember(m.fen) { ChessEngine.fromFen(m.fen) }
+        val myColor = if (m.whiteUid == currentUid) PieceColor.WHITE else PieceColor.BLACK
+        val isMyTurn = m.status == "ACTIVE" && state.turn == myColor
+        val lastPair = remember(m.lastMoveUci) {
+            if (m.lastMoveUci.length >= 4) {
+                val a = Square.fromAlgebraic(m.lastMoveUci.substring(0, 2))
+                val b = Square.fromAlgebraic(m.lastMoveUci.substring(2, 4))
+                if (a != null && b != null) a to b else null
+            } else null
+        }
+
+        val opponentName = if (myColor == PieceColor.WHITE) m.blackName.ifBlank { "Opponent" } else m.whiteName
+        val selfName = if (myColor == PieceColor.WHITE) m.whiteName else m.blackName.ifBlank { "You" }
+
+        PlayerStrip(
+            name = opponentName,
+            clockMs = if (myColor == PieceColor.WHITE) m.blackRemainingMs else m.whiteRemainingMs,
+            isActive = m.status == "ACTIVE" && !isMyTurn,
+            capturedGlyphs = "",
+            advantage = 0
+        )
+
+        ChessBoardView(
+            state = state,
+            boardTheme = prefs.boardTheme,
+            pieceStyle = prefs.pieceStyle,
+            flipped = flipped,
+            selectedSquare = selectedSq,
+            legalTargets = legalTargets,
+            lastMove = lastPair,
+            showLegalHints = prefs.showLegalMoves,
+            interactive = isMyTurn,
+            onSquareClick = { sq ->
+                if (!isMyTurn) return@ChessBoardView
+                val sel = selectedSq
+                if (sel != null) {
+                    val move = ChessEngine.generateLegalMovesForSquare(state, sel).firstOrNull { it.to == sq }
+                    if (move != null) {
+                        val next = ChessEngine.applyMove(state, move)
+                        val st = ChessEngine.gameStatus(next)
+                        val nextFen = ChessEngine.toFen(next)
+                        val allUci = (if (m.movesUci.isBlank()) move.toUci() else "${m.movesUci} ${move.toUci()}")
+                        val winnerUid = when (st) {
+                            GameStatus.CHECKMATE_WHITE_WINS -> m.whiteUid
+                            GameStatus.CHECKMATE_BLACK_WINS -> m.guestUid
+                            else -> ""
+                        }
+                        selectedSq = null
+                        legalTargets = emptySet()
+                        val useWittyMove = prefs.activeStylePack == LarpStylePack.WITTY_ALIEN && prefs.wittySoundEnabled
+                        feedback.playMove(
+                            prefs.soundEnabled,
+                            prefs.vibrationEnabled,
+                            isCapture = move.isCapture,
+                            isCheck = st == GameStatus.CHECK || st.isGameOver,
+                            isCastle = move.isCastleKingSide || move.isCastleQueenSide,
+                            isPromotion = move.promotion != null,
+                            customMoveSoundPath = prefs.customMoveSoundPath,
+                            useWittyAlienMove = useWittyMove
+                        )
+                        if (st.isGameOver) {
+                            if (winnerUid == currentUid) {
+                                feedback.playWin(
+                                    soundEnabled = prefs.soundEnabled,
+                                    vibrationEnabled = prefs.vibrationEnabled,
+                                    customWinSoundPath = prefs.customWinSoundPath,
+                                    useWittyAlienWin = prefs.activeStylePack == LarpStylePack.WITTY_ALIEN && prefs.wittySoundEnabled
+                                )
+                            } else {
+                                val endSfx = if (winnerUid.isBlank()) SfxType.GAME_DRAW else SfxType.GAME_LOSE
+                                feedback.playEffect(endSfx, prefs.soundEnabled, prefs.vibrationEnabled)
+                            }
+                        }
+                        scope.launch {
+                            repo.submitOnlineMove(
+                                matchId = m.docId,
+                                newFen = nextFen,
+                                movesUci = allUci,
+                                lastMoveUci = move.toUci(),
+                                nextTurn = next.turn.name,
+                                whiteRemainingMs = m.whiteRemainingMs,
+                                blackRemainingMs = m.blackRemainingMs,
+                                isFinished = st.isGameOver,
+                                winnerUid = winnerUid,
+                                resultReason = if (st.isGameOver) st.name else ""
+                            )
+                        }
+                        return@ChessBoardView
+                    }
+                }
+                val piece = state.pieceAt(sq)
+                if (piece != null && piece.color == myColor) {
+                    selectedSq = sq
+                    legalTargets = ChessEngine.generateLegalMovesForSquare(state, sq).map { it.to }.toSet()
+                } else {
+                    selectedSq = null
+                    legalTargets = emptySet()
+                }
+            }
+        )
+
+        val userAvatarRes = remember(prefs.selectedAvatarId) { BotCatalog.findAvatarRes(prefs.selectedAvatarId) }
+        PlayerStrip(
+            name = selfName,
+            clockMs = if (myColor == PieceColor.WHITE) m.whiteRemainingMs else m.blackRemainingMs,
+            isActive = isMyTurn,
+            capturedGlyphs = "",
+            advantage = 0,
+            avatarRes = userAvatarRes
+        )
+
+        if (m.status == "FINISHED") {
+            val outcomeText = when {
+                m.winnerUid.isBlank() -> strings.draw
+                m.winnerUid == currentUid -> strings.youWin
+                else -> strings.youLose
+            }
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(outcomeText, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
+                        Text(m.resultReason, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Button(onClick = onBack, shape = RoundedCornerShape(12.dp)) {
+                        Text(strings.navPlay)
+                    }
+                }
+            }
+        } else {
+            val drawOfferedByOpponent = m.drawOfferBy.isNotBlank() && m.drawOfferBy != currentUid
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = { flipped = !flipped },
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(Icons.Rounded.SwapVert, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(strings.flipBoard)
+                }
+                OutlinedButton(
+                    onClick = {
+                        scope.launch {
+                            if (drawOfferedByOpponent) {
+                                repo.finishOnlineMatch(m.docId, "", "DRAW_AGREED")
+                            } else {
+                                repo.toggleDrawOffer(m.docId, currentUid)
+                                onShowMessage(if (strings.isVi) "Đã gửi lời cầu hòa" else "Draw offer sent")
+                            }
+                        }
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(Icons.Rounded.Handshake, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(if (drawOfferedByOpponent) strings.acceptDraw else strings.drawOffer, maxLines = 1)
+                }
+                Button(
+                    onClick = {
+                        val opponentUid = m.memberUids.firstOrNull { it != currentUid } ?: ""
+                        scope.launch { repo.finishOnlineMatch(m.docId, opponentUid, "RESIGNATION") }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = BlunderRed),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(Icons.Rounded.Flag, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(strings.resign)
+                }
+            }
+        }
+    }
+}

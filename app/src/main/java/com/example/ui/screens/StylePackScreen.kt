@@ -1,0 +1,630 @@
+package com.example.ui.screens
+
+import androidx.activity.compose.BackHandler
+import androidx.annotation.DrawableRes
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.GridOn
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.SmartToy
+import androidx.compose.material.icons.rounded.Wallpaper
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.R
+import com.example.data.AppPreferences
+import com.example.data.LarpStylePack
+import com.example.ui.ChessFeedback
+import com.example.ui.LarpStrings
+import com.example.ui.SfxType
+import com.example.ui.components.CustomOrDefaultLogo
+
+private data class PackThemeSpec(
+    val pack: LarpStylePack,
+    val titleEn: String,
+    val titleVi: String,
+    val subtitleEn: String,
+    val subtitleVi: String,
+    val quote: String,
+    val badgeRuleEn: String,
+    val badgeRuleVi: String,
+    val badgeText: String,
+    val accent: Color,
+    val bgTop: Color,
+    val bgBottom: Color,
+    val cardBg: Color,
+    val secondaryGlow: Color,
+    @param:DrawableRes val portraitRes: Int,
+    val menuLabels: List<String>,
+    val pieceTints: List<Color>,
+    val boardSwatches: List<Pair<Color, Color>>,
+    val bgGradients: List<List<Color>>
+)
+
+private fun specFor(pack: LarpStylePack): PackThemeSpec = when (pack) {
+    LarpStylePack.WITTY_ALIEN -> PackThemeSpec(
+        pack = pack,
+        titleEn = "Witty Aliens Mode",
+        titleVi = "Chế độ Witty Aliens",
+        subtitleEn = "A whole new cosmic chess vibe!",
+        subtitleVi = "Trải nghiệm cờ vua ngoài hành tinh!",
+        quote = "“Brilliant cuz I said so!”",
+        badgeRuleEn = "Every move shows !! • ET song on Win",
+        badgeRuleVi = "Mọi nước đi đều là !! • Nhạc ET khi thắng",
+        badgeText = "!!",
+        accent = Color(0xFF5CF23A),
+        bgTop = Color(0xFF101C18),
+        bgBottom = Color(0xFF070C0A),
+        cardBg = Color(0xFF121917),
+        secondaryGlow = Color(0xFF7B3FE4),
+        portraitRes = R.drawable.pack_witty_alien,
+        menuLabels = listOf("Alien King", "Cosmic Orbit", "UFO Beam"),
+        pieceTints = listOf(Color(0xFF5CF23A), Color(0xFFEAF6EA), Color(0xFFA855F7), Color(0xFFFACC15)),
+        boardSwatches = listOf(
+            Color(0xFF5CF23A) to Color(0xFF0E1D12),
+            Color(0xFF38BDF8) to Color(0xFF0C1D36),
+            Color(0xFF22C55E) to Color(0xFF091A12),
+            Color(0xFF6366F1) to Color(0xFF0C1026)
+        ),
+        bgGradients = listOf(
+            listOf(Color(0xFF231347), Color(0xFF2B6E24)),
+            listOf(Color(0xFF2E0B5C), Color(0xFF110724)),
+            listOf(Color(0xFF0F2D19), Color(0xFF1D6B2A)),
+            listOf(Color(0xFF0A1428), Color(0xFF1C2545))
+        )
+    )
+    LarpStylePack.BOBBY_FISCHER -> PackThemeSpec(
+        pack = pack,
+        titleEn = "Bobby Fischer Mode",
+        titleVi = "Chế độ Bobby Fischer",
+        subtitleEn = "Play chess like a blunt legend.",
+        subtitleVi = "Phong cách huyền thoại thẳng thắn.",
+        quote = "“Chess is life.” — Bobby Fischer",
+        badgeRuleEn = "Every move shows ?? • “You should resign.”",
+        badgeRuleVi = "Mọi nước đi hiện ?? • “Bạn nên đầu hàng.”",
+        badgeText = "??",
+        accent = Color(0xFFD9B464),
+        bgTop = Color(0xFF1C1A15),
+        bgBottom = Color(0xFF0A0908),
+        cardBg = Color(0xFF151310),
+        secondaryGlow = Color(0xFF6E5C38),
+        portraitRes = R.drawable.pack_bobby_fischer,
+        menuLabels = listOf("1972 Classic", "Ivory King", "Gold Autograph"),
+        pieceTints = listOf(Color(0xFFF3EFE6), Color(0xFF2C2A27), Color(0xFFD4D4D4), Color(0xFFD9B464)),
+        boardSwatches = listOf(
+            Color(0xFFE7E2D6) to Color(0xFF23201B),
+            Color(0xFF71717A) to Color(0xFF1C1C1E),
+            Color(0xFFD6CBB3) to Color(0xFF423A2E),
+            Color(0xFF6B7C93) to Color(0xFF1E2631)
+        ),
+        bgGradients = listOf(
+            listOf(Color(0xFF272219), Color(0xFF0B0A08)),
+            listOf(Color(0xFF332D22), Color(0xFF14110D)),
+            listOf(Color(0xFF2D2532), Color(0xFF161313)),
+            listOf(Color(0xFF262626), Color(0xFF0E0E0E))
+        )
+    )
+    else -> PackThemeSpec(
+        pack = LarpStylePack.LEVY_ROZMAN,
+        titleEn = "Levy Rozman Mode",
+        titleVi = "Chế độ Levy Rozman",
+        subtitleEn = "Play with Gotham's stream vibe!",
+        subtitleVi = "Phong cách stream GothamChess!",
+        quote = "“Chess is everything.” — Levy Rozman",
+        badgeRuleEn = "Every move shows “Tricky?”",
+        badgeRuleVi = "Mọi nước đi hiện “Tricky?”",
+        badgeText = "Tricky?",
+        accent = Color(0xFF9B5CFF),
+        bgTop = Color(0xFF211338),
+        bgBottom = Color(0xFF0A0810),
+        cardBg = Color(0xFF14101D),
+        secondaryGlow = Color(0xFFC084FC),
+        portraitRes = R.drawable.pack_levy_rozman,
+        menuLabels = listOf("Gotham Neon", "Crown Dark", "Stream Night"),
+        pieceTints = listOf(Color(0xFFF3ECFF), Color(0xFF2C233D), Color(0xFFC084FC), Color(0xFFFBBF24)),
+        boardSwatches = listOf(
+            Color(0xFFA78BFA) to Color(0xFF2B1C4E),
+            Color(0xFF52525B) to Color(0xFF18181B),
+            Color(0xFFD6C0A2) to Color(0xFF5B432C),
+            Color(0xFF64748B) to Color(0xFF1E293B)
+        ),
+        bgGradients = listOf(
+            listOf(Color(0xFF3B1A6E), Color(0xFF130B24)),
+            listOf(Color(0xFF261A38), Color(0xFF0F0B14)),
+            listOf(Color(0xFF1F1633), Color(0xFF0A0712)),
+            listOf(Color(0xFF4C1D95), Color(0xFF1E1B4B))
+        )
+    )
+}
+
+@Composable
+fun StylePackScreen(
+    pack: LarpStylePack,
+    strings: LarpStrings,
+    prefs: AppPreferences,
+    feedback: ChessFeedback,
+    onTogglePack: (Boolean) -> Unit,
+    onUpdateMenu: (Int) -> Unit,
+    onUpdatePiece: (Int) -> Unit,
+    onUpdateBoard: (Int) -> Unit,
+    onUpdateBg: (Int) -> Unit,
+    onUpdateSound: (Boolean) -> Unit,
+    onResetPack: () -> Unit,
+    onBack: () -> Unit
+) {
+    BackHandler(onBack = onBack)
+    val spec = specFor(pack)
+    val isEnabled = prefs.activeStylePack == pack
+    val menuIdx = when (pack) {
+        LarpStylePack.WITTY_ALIEN -> prefs.wittyMenuStyle
+        LarpStylePack.BOBBY_FISCHER -> prefs.fischerMenuStyle
+        else -> prefs.levyMenuStyle
+    }
+    val pieceIdx = when (pack) {
+        LarpStylePack.WITTY_ALIEN -> prefs.wittyPieceStyle
+        LarpStylePack.BOBBY_FISCHER -> prefs.fischerPieceStyle
+        else -> prefs.levyPieceStyle
+    }
+    val boardIdx = when (pack) {
+        LarpStylePack.WITTY_ALIEN -> prefs.wittyBoardStyle
+        LarpStylePack.BOBBY_FISCHER -> prefs.fischerBoardStyle
+        else -> prefs.levyBoardStyle
+    }
+    val bgIdx = when (pack) {
+        LarpStylePack.WITTY_ALIEN -> prefs.wittyBgStyle
+        LarpStylePack.BOBBY_FISCHER -> prefs.fischerBgStyle
+        else -> prefs.levyBgStyle
+    }
+    val packSoundOn = prefs.isPackSoundOn(pack)
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Brush.verticalGradient(listOf(spec.bgTop, spec.bgBottom)))
+            .testTag("style_pack_screen_${pack.key}")
+    ) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            // Top bar matching mockups
+            item {
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    IconButton(onClick = onBack, modifier = Modifier.align(Alignment.CenterStart)) {
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = Color.White)
+                    }
+                    Row(
+                        modifier = Modifier.align(Alignment.Center),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        CustomOrDefaultLogo(
+                            customIconPath = prefs.customIconPath,
+                            fallbackRes = R.drawable.larp_board_badge,
+                            contentDescription = "LarpChess",
+                            size = 24.dp
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text("LarpChess", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp)
+                        Text(".com", color = Color.White.copy(alpha = 0.65f), fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                    }
+                }
+            }
+
+            // Hero portrait banner
+            item {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(152.dp)
+                        .clip(RoundedCornerShape(22.dp))
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(spec.bgTop.copy(alpha = 0.95f), spec.secondaryGlow.copy(alpha = 0.45f))
+                            )
+                        )
+                        .border(1.dp, spec.accent.copy(alpha = 0.35f), RoundedCornerShape(22.dp))
+                ) {
+                    Image(
+                        painter = painterResource(spec.portraitRes),
+                        contentDescription = spec.titleEn,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .fillMaxHeight()
+                            .width(155.dp)
+                            .alpha(0.9f)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.horizontalGradient(
+                                    0f to spec.bgBottom.copy(alpha = 0.94f),
+                                    0.58f to spec.bgBottom.copy(alpha = 0.72f),
+                                    1f to Color.Transparent
+                                )
+                            )
+                    )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth(0.68f)
+                            .padding(16.dp)
+                            .align(Alignment.CenterStart),
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Text(
+                            text = if (strings.isVi) spec.titleVi else spec.titleEn,
+                            color = Color.White,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 22.sp,
+                            lineHeight = 25.sp
+                        )
+                        Text(
+                            text = spec.quote,
+                            color = spec.accent,
+                            fontSize = 12.sp,
+                            fontStyle = FontStyle.Italic,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = spec.accent.copy(alpha = 0.2f),
+                            border = BorderStroke(1.dp, spec.accent.copy(alpha = 0.5f))
+                        ) {
+                            Text(
+                                text = if (strings.isVi) spec.badgeRuleVi else spec.badgeRuleEn,
+                                color = Color.White,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Enable toggle card
+            item {
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = spec.cardBg,
+                    border = BorderStroke(1.2.dp, if (isEnabled) spec.accent else spec.accent.copy(alpha = 0.25f)),
+                    modifier = Modifier.fillMaxWidth().clickable { onTogglePack(!isEnabled) }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Image(
+                            painter = painterResource(spec.portraitRes),
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .border(1.5.dp, spec.accent, RoundedCornerShape(12.dp))
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                text = if (strings.isVi) "Bật ${spec.titleVi}" else "Enable ${spec.titleEn}",
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 15.sp
+                            )
+                            Text(
+                                text = if (strings.isVi) "Tự động bật HLV & huy hiệu ${spec.badgeText}" else "Auto-enables coach & ${spec.badgeText} badge",
+                                color = Color.White.copy(alpha = 0.7f),
+                                fontSize = 12.sp
+                            )
+                        }
+                        Switch(
+                            checked = isEnabled,
+                            onCheckedChange = onTogglePack,
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = Color.White,
+                                checkedTrackColor = spec.accent,
+                                uncheckedTrackColor = Color.White.copy(alpha = 0.14f)
+                            ),
+                            modifier = Modifier.testTag("pack_enable_switch_${pack.key}")
+                        )
+                    }
+                }
+            }
+
+            // Custom Menu section
+            item {
+                PackSectionHeader(Icons.Rounded.Palette, spec.accent, if (strings.isVi) "Giao diện Menu" else "Custom Menu")
+                Spacer(Modifier.height(6.dp))
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = spec.cardBg,
+                    border = BorderStroke(1.dp, spec.accent.copy(alpha = 0.25f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            if (strings.isVi) "Chọn phong cách menu" else "Choose your menu style",
+                            color = Color.White.copy(alpha = 0.75f),
+                            fontSize = 12.sp
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            spec.menuLabels.forEachIndexed { idx, label ->
+                                val active = menuIdx == idx
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = if (active) spec.accent.copy(alpha = 0.22f) else Color(0xFF1D1D24),
+                                    border = BorderStroke(if (active) 2.dp else 1.dp, if (active) spec.accent else Color.White.copy(alpha = 0.14f)),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(60.dp)
+                                        .clickable {
+                                            onUpdateMenu(idx)
+                                            feedback.playEffect(SfxType.CLICK, prefs.soundEnabled)
+                                        }
+                                ) {
+                                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(6.dp)) {
+                                        Text(
+                                            text = label,
+                                            color = if (active) spec.accent else Color.White.copy(alpha = 0.85f),
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Piece Set section
+            item {
+                PackSectionHeader(Icons.Rounded.SmartToy, spec.accent, if (strings.isVi) "Bộ quân cờ" else "Piece Set")
+                Spacer(Modifier.height(6.dp))
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = spec.cardBg,
+                    border = BorderStroke(1.dp, spec.accent.copy(alpha = 0.25f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        spec.pieceTints.forEachIndexed { idx, tint ->
+                            val active = pieceIdx == idx
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (active) spec.accent.copy(alpha = 0.18f) else Color(0xFF1D1D24),
+                                border = BorderStroke(if (active) 2.dp else 1.dp, if (active) spec.accent else Color.White.copy(alpha = 0.14f)),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(58.dp)
+                                    .clickable {
+                                        onUpdatePiece(idx)
+                                        feedback.playEffect(SfxType.CLICK, prefs.soundEnabled)
+                                    }
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text("♚", fontSize = 28.sp, color = tint)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Board Style section
+            item {
+                PackSectionHeader(Icons.Rounded.GridOn, spec.accent, if (strings.isVi) "Phong cách bàn cờ" else "Board Style")
+                Spacer(Modifier.height(6.dp))
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = spec.cardBg,
+                    border = BorderStroke(1.dp, spec.accent.copy(alpha = 0.25f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        spec.boardSwatches.forEachIndexed { idx, (light, dark) ->
+                            val active = boardIdx == idx
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(58.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .border(if (active) 2.dp else 1.dp, if (active) spec.accent else Color.White.copy(alpha = 0.14f), RoundedCornerShape(12.dp))
+                                    .clickable {
+                                        onUpdateBoard(idx)
+                                        feedback.playEffect(SfxType.CLICK, prefs.soundEnabled)
+                                    }
+                            ) {
+                                Column(Modifier.fillMaxSize()) {
+                                    Row(Modifier.weight(1f).fillMaxWidth()) {
+                                        Box(Modifier.weight(1f).fillMaxHeight().background(light))
+                                        Box(Modifier.weight(1f).fillMaxHeight().background(dark))
+                                        Box(Modifier.weight(1f).fillMaxHeight().background(light))
+                                    }
+                                    Row(Modifier.weight(1f).fillMaxWidth()) {
+                                        Box(Modifier.weight(1f).fillMaxHeight().background(dark))
+                                        Box(Modifier.weight(1f).fillMaxHeight().background(light))
+                                        Box(Modifier.weight(1f).fillMaxHeight().background(dark))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Background section
+            item {
+                PackSectionHeader(Icons.Rounded.Wallpaper, spec.accent, if (strings.isVi) "Hình nền" else "Background")
+                Spacer(Modifier.height(6.dp))
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = spec.cardBg,
+                    border = BorderStroke(1.dp, spec.accent.copy(alpha = 0.25f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        spec.bgGradients.forEachIndexed { idx, colors ->
+                            val active = bgIdx == idx
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(54.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(Brush.linearGradient(colors))
+                                    .border(if (active) 2.dp else 1.dp, if (active) spec.accent else Color.White.copy(alpha = 0.14f), RoundedCornerShape(12.dp))
+                                    .clickable {
+                                        onUpdateBg(idx)
+                                        feedback.playEffect(SfxType.CLICK, prefs.soundEnabled)
+                                    }
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Sound Effects card (plus audio previews for Witty Alien Mode)
+            item {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = spec.cardBg,
+                    border = BorderStroke(1.dp, spec.accent.copy(alpha = 0.25f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Rounded.MusicNote, contentDescription = null, tint = spec.accent)
+                            Spacer(Modifier.width(10.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(if (strings.isVi) "Hiệu ứng âm thanh" else "Sound Effects", color = Color.White, fontWeight = FontWeight.Bold)
+                                Text(
+                                    text = if (pack == LarpStylePack.WITTY_ALIEN) {
+                                        if (strings.isVi) "Di chuyển: Brilliant cuz I said so • Thắng: ET" else "Move: Brilliant cuz I said so • Win: ET song"
+                                    } else {
+                                        if (strings.isVi) "Âm thanh chủ đề gói" else "Pack theme audio"
+                                    },
+                                    color = Color.White.copy(alpha = 0.65f),
+                                    fontSize = 11.sp
+                                )
+                            }
+                            Switch(
+                                checked = packSoundOn,
+                                onCheckedChange = onUpdateSound,
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = Color.White,
+                                    checkedTrackColor = spec.accent
+                                )
+                            )
+                        }
+                        if (pack == LarpStylePack.WITTY_ALIEN) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                OutlinedButton(
+                                    onClick = { feedback.previewRaw(R.raw.witty_alien_move) },
+                                    border = BorderStroke(1.dp, spec.accent.copy(alpha = 0.55f)),
+                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = spec.accent),
+                                    modifier = Modifier.weight(1f).height(48.dp)
+                                ) {
+                                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(if (strings.isVi) "Nghe nước đi" else "Test Move", fontSize = 12.sp)
+                                }
+                                OutlinedButton(
+                                    onClick = { feedback.previewRaw(R.raw.witty_alien_win) },
+                                    border = BorderStroke(1.dp, spec.accent.copy(alpha = 0.55f)),
+                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = spec.accent),
+                                    modifier = Modifier.weight(1f).height(48.dp)
+                                ) {
+                                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(if (strings.isVi) "Nghe nhạc ET" else "Test Win", fontSize = 12.sp)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Reset to Default
+            item {
+                OutlinedButton(
+                    onClick = onResetPack,
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f)),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth().height(50.dp).testTag("pack_reset_button_${pack.key}")
+                ) {
+                    Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(if (strings.isVi) "Đặt lại mặc định" else "Reset to Default", fontWeight = FontWeight.Bold)
+                }
+                Spacer(Modifier.height(14.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun PackSectionHeader(icon: ImageVector, tint: Color, title: String) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 4.dp)) {
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+    }
+}

@@ -1,0 +1,523 @@
+package com.example
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.BarChart
+import androidx.compose.material.icons.outlined.Group
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Menu
+import androidx.compose.material.icons.outlined.SmartToy
+import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.Group
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Menu
+import androidx.compose.material.icons.rounded.SmartToy
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.credentials.CredentialManager
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.chess.ChessAiAndAnalyzer
+import com.example.chess.ChessContent
+import com.example.data.WallpaperTheme
+import com.example.data.signOutGoogle
+import com.example.ui.AppRoute
+import com.example.ui.LarpChessViewModel
+import com.example.ui.screens.AdminConsoleScreen
+import com.example.ui.screens.AnalysisScreen
+import com.example.ui.screens.AuthBottomSheet
+import com.example.ui.screens.HomeScreen
+import com.example.ui.screens.LessonsScreen
+import com.example.ui.screens.LocalGameScreen
+import com.example.ui.screens.OnlineGameScreen
+import com.example.ui.screens.PlayHubScreen
+import com.example.ui.screens.PuzzlesScreen
+import com.example.ui.screens.SettingsScreen
+import com.example.ui.screens.SocialScreen
+import com.example.ui.screens.StatsScreen
+import com.example.ui.screens.StoreScreen
+import com.example.ui.screens.StylePackScreen
+import com.example.ui.screens.UsernameDialog
+import com.example.ui.stringsFor
+import com.example.ui.theme.LarpChessTheme
+import com.google.firebase.Firebase
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.auth
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent {
+            LarpChessApp()
+        }
+    }
+}
+
+@Composable
+fun LarpChessApp(vm: LarpChessViewModel = viewModel()) {
+    val prefs by vm.preferences.collectAsStateWithLifecycle()
+    val firebaseUser by vm.firebaseUser.collectAsStateWithLifecycle()
+    val cloudProfile by vm.cloudProfile.collectAsStateWithLifecycle()
+    val localGames by vm.localGames.collectAsStateWithLifecycle()
+    val leaderboard by vm.leaderboard.collectAsStateWithLifecycle()
+    val openMatches by vm.openMatches.collectAsStateWithLifecycle()
+    val myMatches by vm.myMatches.collectAsStateWithLifecycle()
+    val adminCodes by vm.adminCodes.collectAsStateWithLifecycle()
+    val showAuthSheet by vm.showAuthSheet.collectAsStateWithLifecycle()
+    val showUsernameDialog by vm.showUsernameDialog.collectAsStateWithLifecycle()
+    val localAdminUnlocked by vm.localAdminUnlocked.collectAsStateWithLifecycle()
+
+    val strings = remember(prefs.language) { stringsFor(prefs.language) }
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val credentialManager = remember(context) { CredentialManager.create(context) }
+
+    var route by remember { mutableStateOf<AppRoute>(AppRoute.Home) }
+
+    DisposableEffect(Unit) {
+        val listener = FirebaseAuth.AuthStateListener { auth ->
+            vm.refreshAuthUser(auth.currentUser)
+        }
+        Firebase.auth.addAuthStateListener(listener)
+        onDispose { Firebase.auth.removeAuthStateListener(listener) }
+    }
+
+    LaunchedEffect(Unit) {
+        vm.snackbar.collect { msg ->
+            snackbarHostState.showSnackbar(msg)
+        }
+    }
+
+    val isSignedIn = firebaseUser != null
+    val isCloudAdmin = vm.isCloudAdmin()
+    val isAdmin = isCloudAdmin || localAdminUnlocked
+
+    LarpChessTheme(darkTheme = prefs.darkMode, accent = prefs.accentPalette) {
+        val accent = MaterialTheme.colorScheme.primary
+        val bgBrush = when (prefs.wallpaperTheme) {
+            WallpaperTheme.EMERALD_MESH -> Brush.verticalGradient(
+                listOf(
+                    if (prefs.darkMode) Color(0xFF0A140C) else MaterialTheme.colorScheme.background,
+                    MaterialTheme.colorScheme.background,
+                    MaterialTheme.colorScheme.background
+                )
+            )
+            WallpaperTheme.SKY_GLOW -> Brush.verticalGradient(
+                listOf(
+                    if (prefs.darkMode) Color(0xFF0E1D2B) else Color(0xFFE7F2FD),
+                    MaterialTheme.colorScheme.background
+                )
+            )
+            WallpaperTheme.CYBER_GRID -> Brush.verticalGradient(
+                listOf(
+                    if (prefs.darkMode) Color(0xFF170F26) else Color(0xFFF3EEFA),
+                    MaterialTheme.colorScheme.background
+                )
+            )
+            WallpaperTheme.OBSIDIAN -> Brush.verticalGradient(
+                listOf(MaterialTheme.colorScheme.background, MaterialTheme.colorScheme.background)
+            )
+        }
+
+        val showNavChrome = route is AppRoute.Home ||
+            route is AppRoute.PlayHub ||
+            route is AppRoute.Stats ||
+            route is AppRoute.Social ||
+            route is AppRoute.Settings
+
+        val navTabs = listOf(
+            Triple(AppRoute.Home, strings.navHome, Icons.Rounded.Home to Icons.Outlined.Home),
+            Triple(AppRoute.PlayHub, strings.navPlay, Icons.Rounded.SmartToy to Icons.Outlined.SmartToy),
+            Triple(AppRoute.Stats, strings.navStats, Icons.Rounded.BarChart to Icons.Outlined.BarChart),
+            Triple(AppRoute.Social, strings.navSocial, Icons.Rounded.Group to Icons.Outlined.Group),
+            Triple(AppRoute.Settings, strings.navMore, Icons.Rounded.Menu to Icons.Outlined.Menu)
+        )
+
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(bgBrush)
+        ) {
+            val useRail = maxWidth >= 600.dp
+
+            Scaffold(
+                containerColor = Color.Transparent,
+                contentWindowInsets = WindowInsets.safeDrawing,
+                snackbarHost = { SnackbarHost(snackbarHostState) },
+                bottomBar = {
+                    if (showNavChrome && !useRail) {
+                        NavigationBar(
+                            containerColor = if (prefs.darkMode) Color(0xFF101512) else MaterialTheme.colorScheme.surface,
+                            tonalElevation = 0.dp
+                        ) {
+                            navTabs.forEach { (dest, label, icons) ->
+                                val selected = route == dest
+                                NavigationBarItem(
+                                    selected = selected,
+                                    onClick = { route = dest },
+                                    icon = {
+                                        Icon(
+                                            imageVector = if (selected) icons.first else icons.second,
+                                            contentDescription = label,
+                                            modifier = Modifier.size(26.dp)
+                                        )
+                                    },
+                                    label = {
+                                        Text(
+                                            text = label,
+                                            fontSize = 11.sp,
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                            maxLines = 1
+                                        )
+                                    },
+                                    colors = NavigationBarItemDefaults.colors(
+                                        selectedIconColor = accent,
+                                        selectedTextColor = accent,
+                                        indicatorColor = accent.copy(alpha = 0.16f),
+                                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                    ),
+                                    modifier = Modifier.testTag("nav_${dest::class.simpleName?.lowercase()}")
+                                )
+                            }
+                        }
+                    }
+                }
+            ) { innerPadding ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                ) {
+                    if (showNavChrome && useRail) {
+                        NavigationRail(
+                            containerColor = if (prefs.darkMode) Color(0xFF101512) else MaterialTheme.colorScheme.surface
+                        ) {
+                            navTabs.forEach { (dest, label, icons) ->
+                                val selected = route == dest
+                                NavigationRailItem(
+                                    selected = selected,
+                                    onClick = { route = dest },
+                                    icon = { Icon(if (selected) icons.first else icons.second, contentDescription = label) },
+                                    label = { Text(label, maxLines = 1) }
+                                )
+                            }
+                        }
+                    }
+
+                    androidx.compose.foundation.layout.Box(modifier = Modifier.weight(1f).fillMaxSize()) {
+                    when (val r = route) {
+                        AppRoute.Home -> HomeScreen(
+                            strings = strings,
+                            prefs = prefs,
+                            cloudProfile = cloudProfile,
+                            isSignedIn = isSignedIn,
+                            isAdmin = isAdmin,
+                            onPlayNow = { route = AppRoute.PlayHub },
+                            onSignInClick = { vm.openAuthSheet() },
+                            onProfileClick = { vm.openUsernameDialog() },
+                            onOpenPuzzles = { route = AppRoute.Puzzles(0) },
+                            onOpenAnalysis = {
+                                val latest = localGames.firstOrNull()
+                                if (latest != null && latest.movesSan.isNotBlank()) {
+                                    route = AppRoute.Analysis(
+                                        latest.movesSan.split(" ").filter { it.isNotBlank() },
+                                        latest.whiteName,
+                                        latest.blackName
+                                    )
+                                } else {
+                                    route = AppRoute.Analysis(ChessContent.sampleReviewMoves, "LarpPlayer", "LarpBot")
+                                }
+                            },
+                            onOpenLessons = { route = AppRoute.Lessons() },
+                            onOpenStore = { route = AppRoute.Store },
+                            onOpenSearch = { route = AppRoute.Social },
+                            onOpenSettings = { route = AppRoute.Settings },
+                            onOpenStats = { route = AppRoute.Stats }
+                        )
+
+                        AppRoute.PlayHub -> PlayHubScreen(
+                            strings = strings,
+                            isSignedIn = isSignedIn,
+                            selectedBotId = prefs.selectedBotId,
+                            onSelectBotId = vm::setSelectedBotId,
+                            openMatches = openMatches,
+                            myMatches = myMatches,
+                            currentUid = firebaseUser?.uid,
+                            onStartAiGame = { botId, tc, white, key ->
+                                route = AppRoute.LocalGame(true, 1, tc, white, key, botId)
+                            },
+                            onStartPassAndPlay = { tc, key ->
+                                route = AppRoute.LocalGame(false, 0, tc, true, key, prefs.selectedBotId)
+                            },
+                            onCreateOnlineMatch = { tc, cb ->
+                                scope.launch {
+                                    val res = vm.firestoreRepo.createOnlineMatch(vm.activeDisplayName(), tc, true)
+                                    cb(res)
+                                }
+                            },
+                            onJoinMatchByCode = { code, cb ->
+                                scope.launch {
+                                    val res = vm.firestoreRepo.joinOnlineMatchByCode(code, vm.activeDisplayName())
+                                    cb(res)
+                                }
+                            },
+                            onJoinMatchById = { id, cb ->
+                                scope.launch {
+                                    val res = vm.firestoreRepo.joinOnlineMatchById(id, vm.activeDisplayName())
+                                    cb(res)
+                                }
+                            },
+                            onOpenExistingMatch = { id -> route = AppRoute.OnlineGame(id) },
+                            onRequireSignIn = { vm.openAuthSheet() },
+                            onShowMessage = { vm.postMessage(it) }
+                        )
+
+                        AppRoute.Stats -> StatsScreen(
+                            strings = strings,
+                            prefs = prefs,
+                            cloudProfile = cloudProfile,
+                            localGames = localGames,
+                            onAnalyzeGame = { moves, w, b -> route = AppRoute.Analysis(moves, w, b) }
+                        )
+
+                        AppRoute.Social -> SocialScreen(
+                            strings = strings,
+                            isSignedIn = isSignedIn,
+                            leaderboard = leaderboard,
+                            onRequireSignIn = { vm.openAuthSheet() }
+                        )
+
+                        AppRoute.Settings -> SettingsScreen(
+                            strings = strings,
+                            prefs = prefs,
+                            cloudProfile = cloudProfile,
+                            isSignedIn = isSignedIn,
+                            isAdmin = isAdmin,
+                            onBack = { route = AppRoute.Home },
+                            onSignIn = { vm.openAuthSheet() },
+                            onSignOut = {
+                                signOutGoogle(credentialManager, scope) {
+                                    vm.refreshAuthUser(null)
+                                    vm.postMessage(if (strings.isVi) "Đã đăng xuất" else "Signed out")
+                                }
+                            },
+                            onOpenStore = { route = AppRoute.Store },
+                            onOpenProfile = { vm.openUsernameDialog() },
+                            onOpenStats = { route = AppRoute.Stats },
+                            onOpenAdmin = { route = AppRoute.AdminConsole },
+                            onSetLanguage = vm::setLanguage,
+                            onSetDarkMode = vm::setDarkMode,
+                            onSetSound = { enabled ->
+                                vm.setSound(enabled)
+                                if (enabled) vm.feedback.playEffect(com.example.ui.SfxType.NOTIFICATION, true)
+                            },
+                            onSetVibration = vm::setVibration,
+                            onSetBoardTheme = vm::setBoardTheme,
+                            onSetPieceStyle = vm::setPieceStyle,
+                            onSetMoveAnimations = vm::setMoveAnimations,
+                            onSetShowLegalMoves = vm::setShowLegalMoves,
+                            onSetThinkTime = vm::setThinkTime,
+                            onSetWallpaper = vm::setWallpaper,
+                            onSetAccent = vm::setAccent,
+                            onSetNotifications = vm::setNotifications,
+                            onSelectAvatarId = vm::setSelectedAvatarId,
+                            onOpenStylePack = { pack -> route = AppRoute.StylePack(pack) },
+                            onImportMoveSound = vm::importCustomMoveSound,
+                            onClearMoveSound = vm::clearCustomMoveSound,
+                            onImportWinSound = vm::importCustomWinSound,
+                            onClearWinSound = vm::clearCustomWinSound,
+                            onImportCustomIcon = vm::importCustomIcon,
+                            onClearCustomIcon = vm::clearCustomIcon,
+                            onSetupLocalAdmin = vm::setupLocalAdmin,
+                            onUnlockLocalAdmin = vm::unlockLocalAdmin,
+                            onLockLocalAdmin = vm::lockLocalAdmin,
+                            feedback = vm.feedback
+                        )
+
+                        is AppRoute.LocalGame -> LocalGameScreen(
+                            strings = strings,
+                            prefs = prefs,
+                            playerName = vm.activeDisplayName(),
+                            vsAi = r.vsAi,
+                            difficultyIdx = r.difficultyIndex,
+                            botId = r.botId,
+                            timeControlSec = r.timeControlSec,
+                            playerIsWhite = r.playerIsWhite,
+                            timeControlKey = r.timeControlKey,
+                            feedback = vm.feedback,
+                            onSelectCoachId = vm::setSelectedCoachId,
+                            onSetCoachEnabled = vm::setCoachEnabled,
+                            onBack = { route = AppRoute.PlayHub },
+                            onAnalyzeGame = { moves, w, b -> route = AppRoute.Analysis(moves, w, b) },
+                            onGameFinished = { mode, w, b, result, tcLabel, tcKey, outcome, movesSan, finalFen ->
+                                scope.launch {
+                                    val analysis = withContext(Dispatchers.Default) {
+                                        if (movesSan.isBlank()) null
+                                        else ChessAiAndAnalyzer.analyzeMovesSan(movesSan.split(" "))
+                                    }
+                                    vm.recordFinishedLocalGame(mode, w, b, result, tcLabel, tcKey, outcome, movesSan, finalFen, analysis)
+                                }
+                            }
+                        )
+
+                        is AppRoute.OnlineGame -> OnlineGameScreen(
+                            matchId = r.matchId,
+                            currentUid = firebaseUser?.uid ?: "",
+                            strings = strings,
+                            prefs = prefs,
+                            repo = vm.firestoreRepo,
+                            feedback = vm.feedback,
+                            onBack = { route = AppRoute.PlayHub },
+                            onShowMessage = vm::postMessage
+                        )
+
+                        is AppRoute.Puzzles -> PuzzlesScreen(
+                            startIndex = r.startIndex,
+                            strings = strings,
+                            prefs = prefs,
+                            feedback = vm.feedback,
+                            onSelectCoachId = vm::setSelectedCoachId,
+                            onPuzzleSolved = vm::recordPuzzleSolved,
+                            onBack = { route = AppRoute.Home }
+                        )
+
+                        is AppRoute.Lessons -> LessonsScreen(
+                            strings = strings,
+                            prefs = prefs,
+                            feedback = vm.feedback,
+                            onSelectCoachId = vm::setSelectedCoachId,
+                            onLessonCompleted = vm::recordLessonCompleted,
+                            onBack = { route = AppRoute.Home }
+                        )
+
+                        is AppRoute.Analysis -> AnalysisScreen(
+                            movesSan = r.movesSan,
+                            whiteName = r.whiteName,
+                            blackName = r.blackName,
+                            strings = strings,
+                            prefs = prefs,
+                            feedback = vm.feedback,
+                            onSelectCoachId = vm::setSelectedCoachId,
+                            onBack = { route = AppRoute.Home }
+                        )
+
+                        AppRoute.Store -> StoreScreen(
+                            strings = strings,
+                            prefs = prefs,
+                            cloudProfile = cloudProfile,
+                            isSignedIn = isSignedIn,
+                            isAdmin = isAdmin,
+                            repo = vm.firestoreRepo,
+                            onSelectBoard = vm::setBoardTheme,
+                            onSelectPiece = vm::setPieceStyle,
+                            onRequireSignIn = { vm.openAuthSheet() },
+                            onOpenAdmin = { route = AppRoute.AdminConsole },
+                            onShowMessage = vm::postMessage,
+                            onBack = { route = AppRoute.Settings }
+                        )
+
+                        AppRoute.AdminConsole -> AdminConsoleScreen(
+                            strings = strings,
+                            isAdmin = isAdmin,
+                            isCloudAdmin = isCloudAdmin,
+                            isLocalAdminUnlocked = localAdminUnlocked,
+                            codes = adminCodes,
+                            repo = vm.firestoreRepo,
+                            onRequireGoogleSignIn = { vm.openAuthSheet() },
+                            onLockAdmin = {
+                                vm.lockLocalAdmin()
+                                route = AppRoute.Settings
+                            },
+                            onShowMessage = vm::postMessage,
+                            onBack = { route = AppRoute.Settings }
+                        )
+
+                        is AppRoute.StylePack -> StylePackScreen(
+                            pack = r.pack,
+                            strings = strings,
+                            prefs = prefs,
+                            feedback = vm.feedback,
+                            onTogglePack = { enable ->
+                                vm.setActiveStylePack(if (enable) r.pack else com.example.data.LarpStylePack.NONE)
+                            },
+                            onUpdateMenu = { vm.updatePackOption(r.pack, menu = it) },
+                            onUpdatePiece = { vm.updatePackOption(r.pack, piece = it) },
+                            onUpdateBoard = { vm.updatePackOption(r.pack, board = it) },
+                            onUpdateBg = { vm.updatePackOption(r.pack, bg = it) },
+                            onUpdateSound = { vm.updatePackOption(r.pack, sound = it) },
+                            onResetPack = { vm.resetPack(r.pack) },
+                            onBack = { route = AppRoute.Settings }
+                        )
+                    }
+                    }
+                }
+            }
+
+            if (showAuthSheet) {
+                AuthBottomSheet(
+                    strings = strings,
+                    onDismiss = { vm.dismissAuthSheet() },
+                    onAuthSuccess = {
+                        vm.dismissAuthSheet()
+                        vm.refreshAuthUser(Firebase.auth.currentUser)
+                        vm.postMessage(if (strings.isVi) "Đăng nhập thành công!" else "Signed in!")
+                    }
+                )
+            }
+
+            if (showUsernameDialog) {
+                UsernameDialog(
+                    strings = strings,
+                    currentUsername = cloudProfile?.username ?: vm.activeDisplayName(),
+                    onSave = { desired, onErr ->
+                        vm.updateUsername(desired, onSuccess = {}, onError = onErr)
+                    },
+                    onDismiss = { vm.dismissUsernameDialog() }
+                )
+            }
+        }
+    }
+}

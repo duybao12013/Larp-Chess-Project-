@@ -1,0 +1,190 @@
+package com.example.data
+
+import android.util.Log
+import androidx.annotation.Keep
+import com.google.firebase.Timestamp
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.DocumentId
+import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.IgnoreExtraProperties
+import com.google.firebase.firestore.ServerTimestamp
+import kotlinx.coroutines.CancellationException
+import org.json.JSONArray
+import org.json.JSONObject
+
+const val ADMIN_EMAIL = "cfghh7882@gmail.com"
+
+enum class OperationType(val value: String) {
+    CREATE("create"),
+    UPDATE("update"),
+    DELETE("delete"),
+    LIST("list"),
+    GET("get"),
+    WRITE("write"),
+}
+
+fun handleFirestoreError(exception: Throwable, operationType: OperationType, path: String?): String {
+    val causes = generateSequence(exception) { it.cause }
+    val rootError = causes.firstOrNull { it is FirebaseFirestoreException }
+        ?: causes.firstOrNull { it !is CancellationException }
+        ?: exception
+
+    val auth = try { FirebaseAuth.getInstance() } catch (_: Exception) { null }
+    val currentUser = auth?.currentUser
+
+    val providerInfoList = currentUser?.providerData?.map { provider ->
+        JSONObject().apply {
+            put("providerId", provider.providerId)
+            put("email", provider.email)
+        }
+    } ?: emptyList()
+
+    val authInfoJson = JSONObject().apply {
+        put("userId", currentUser?.uid)
+        put("email", currentUser?.email)
+        put("emailVerified", currentUser?.isEmailVerified)
+        put("tenantId", currentUser?.tenantId)
+        put("providerInfo", JSONArray(providerInfoList))
+    }
+
+    val errorInfoJson = JSONObject().apply {
+        put("error", rootError.message ?: rootError.toString())
+        put("operationType", operationType.value)
+        put("path", path)
+        put("authInfo", authInfoJson)
+    }
+
+    val jsonString = errorInfoJson.toString()
+    Log.e("FirestoreError", "Firestore Error: $jsonString")
+    return jsonString
+}
+
+@Keep
+@IgnoreExtraProperties
+data class UserProfile(
+    @DocumentId val docId: String = "",
+    val userId: String = "",
+    val username: String = "",
+    val usernameLower: String = "",
+    val displayName: String = "",
+    val email: String = "",
+    val rapidRating: Long = 1200L,
+    val blitzRating: Long = 1000L,
+    val bulletRating: Long = 900L,
+    val puzzleRating: Long = 850L,
+    val puzzleStreak: Long = 0L,
+    val gamesPlayed: Long = 0L,
+    val wins: Long = 0L,
+    val losses: Long = 0L,
+    val draws: Long = 0L,
+    val premiumUntilMillis: Long = 0L,
+    val lastRedeemedCodeId: String = "",
+    val boardTheme: String = "classic",
+    val pieceStyle: String = "classic",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    fun hasActivePremium(): Boolean = premiumUntilMillis > System.currentTimeMillis()
+    fun premiumDaysRemaining(): Int {
+        val diff = premiumUntilMillis - System.currentTimeMillis()
+        if (diff <= 0L) return 0
+        return ((diff + 86_399_999L) / 86_400_000L).toInt()
+    }
+}
+
+@Keep
+@IgnoreExtraProperties
+data class PublicProfile(
+    @DocumentId val docId: String = "",
+    val userId: String = "",
+    val username: String = "",
+    val usernameLower: String = "",
+    val rapidRating: Long = 1200L,
+    val blitzRating: Long = 1000L,
+    val bulletRating: Long = 900L,
+    val puzzleRating: Long = 850L,
+    val wins: Long = 0L,
+    val losses: Long = 0L,
+    val draws: Long = 0L,
+    val proBadge: Boolean = false,
+    val publicVisible: Boolean = true,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class SavedGame(
+    @DocumentId val docId: String = "",
+    val mode: String = "",
+    val whiteName: String = "",
+    val blackName: String = "",
+    val result: String = "",
+    val timeControl: String = "",
+    val movesSan: String = "",
+    val finalFen: String = "",
+    val accuracyWhite: Long = 0L,
+    val accuracyBlack: Long = 0L,
+    val brilliantCount: Long = 0L,
+    val blunderCount: Long = 0L,
+    @ServerTimestamp val createdAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class OnlineMatch(
+    @DocumentId val docId: String = "",
+    val joinCode: String = "",
+    val status: String = "WAITING",
+    val hostUid: String = "",
+    val guestUid: String = "",
+    val memberUids: List<String> = emptyList(),
+    val whiteUid: String = "",
+    val whiteName: String = "",
+    val blackName: String = "",
+    val turn: String = "WHITE",
+    val fen: String = "",
+    val movesUci: String = "",
+    val lastMoveUci: String = "",
+    val timeControlSec: Long = 600L,
+    val whiteRemainingMs: Long = 600_000L,
+    val blackRemainingMs: Long = 600_000L,
+    val winnerUid: String = "",
+    val resultReason: String = "",
+    val drawOfferBy: String = "",
+    val openLobby: Boolean = true,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class PremiumCode(
+    @DocumentId val docId: String = "",
+    val code: String = "",
+    val durationDays: Long = 30L,
+    val maxUses: Long = 1L,
+    val usedCount: Long = 0L,
+    val note: String = "",
+    val revoked: Boolean = false,
+    val createdByUid: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    fun remainingUses(): Long = (maxUses - usedCount).coerceAtLeast(0L)
+}
+
+@Keep
+@IgnoreExtraProperties
+data class CodeRedemption(
+    @DocumentId val docId: String = "",
+    val codeId: String = "",
+    val userId: String = "",
+    val durationDays: Long = 0L,
+    @ServerTimestamp val createdAt: Timestamp? = null
+)
+
+sealed interface UiState<out T> {
+    data object Loading : UiState<Nothing>
+    data class Success<T>(val data: T) : UiState<T>
+    data class Error(val message: String) : UiState<Nothing>
+}

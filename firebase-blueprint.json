@@ -1,0 +1,172 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user account, ratings, and Premium expiry timestamp.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "username": { "type": "string" },
+        "usernameLower": { "type": "string" },
+        "displayName": { "type": "string" },
+        "email": { "type": "string" },
+        "rapidRating": { "type": "integer" },
+        "blitzRating": { "type": "integer" },
+        "bulletRating": { "type": "integer" },
+        "puzzleRating": { "type": "integer" },
+        "puzzleStreak": { "type": "integer" },
+        "gamesPlayed": { "type": "integer" },
+        "wins": { "type": "integer" },
+        "losses": { "type": "integer" },
+        "draws": { "type": "integer" },
+        "premiumUntilMillis": { "type": "integer" },
+        "lastRedeemedCodeId": { "type": "string" },
+        "boardTheme": { "type": "string" },
+        "pieceStyle": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "username", "usernameLower", "displayName", "rapidRating", "blitzRating", "bulletRating", "puzzleRating", "premiumUntilMillis", "createdAt", "updatedAt"]
+    },
+    "PublicProfile": {
+      "title": "PublicProfile",
+      "description": "Non-PII player profile visible on leaderboards and social search.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "username": { "type": "string" },
+        "usernameLower": { "type": "string" },
+        "rapidRating": { "type": "integer" },
+        "blitzRating": { "type": "integer" },
+        "bulletRating": { "type": "integer" },
+        "puzzleRating": { "type": "integer" },
+        "wins": { "type": "integer" },
+        "losses": { "type": "integer" },
+        "draws": { "type": "integer" },
+        "proBadge": { "type": "boolean" },
+        "publicVisible": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "username", "usernameLower", "rapidRating", "blitzRating", "bulletRating", "puzzleRating", "proBadge", "publicVisible", "updatedAt"]
+    },
+    "UsernameLock": {
+      "title": "UsernameLock",
+      "description": "Unique lowercase username reservation record.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "username": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "username", "createdAt"]
+    },
+    "SavedGame": {
+      "title": "SavedGame",
+      "description": "User's saved game history for Stats and Game Analysis.",
+      "type": "object",
+      "properties": {
+        "mode": { "type": "string" },
+        "whiteName": { "type": "string" },
+        "blackName": { "type": "string" },
+        "result": { "type": "string" },
+        "timeControl": { "type": "string" },
+        "movesSan": { "type": "string" },
+        "finalFen": { "type": "string" },
+        "accuracyWhite": { "type": "integer" },
+        "accuracyBlack": { "type": "integer" },
+        "brilliantCount": { "type": "integer" },
+        "blunderCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["mode", "whiteName", "blackName", "result", "timeControl", "movesSan", "finalFen", "createdAt"]
+    },
+    "OnlineMatch": {
+      "title": "OnlineMatch",
+      "description": "Real-time multiplayer chess match state synced between two players.",
+      "type": "object",
+      "properties": {
+        "joinCode": { "type": "string" },
+        "status": { "type": "string", "enum": ["WAITING", "ACTIVE", "FINISHED"] },
+        "hostUid": { "type": "string" },
+        "guestUid": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "whiteUid": { "type": "string" },
+        "whiteName": { "type": "string" },
+        "blackName": { "type": "string" },
+        "turn": { "type": "string", "enum": ["WHITE", "BLACK"] },
+        "fen": { "type": "string" },
+        "movesUci": { "type": "string" },
+        "lastMoveUci": { "type": "string" },
+        "timeControlSec": { "type": "integer" },
+        "whiteRemainingMs": { "type": "integer" },
+        "blackRemainingMs": { "type": "integer" },
+        "winnerUid": { "type": "string" },
+        "resultReason": { "type": "string" },
+        "drawOfferBy": { "type": "string" },
+        "openLobby": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["joinCode", "status", "hostUid", "memberUids", "whiteUid", "whiteName", "turn", "fen", "timeControlSec", "whiteRemainingMs", "blackRemainingMs", "openLobby", "createdAt", "updatedAt"]
+    },
+    "PremiumCode": {
+      "title": "PremiumCode",
+      "description": "Admin-issued Premium key granting X days of Larp Premium (no real money).",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string" },
+        "durationDays": { "type": "integer" },
+        "maxUses": { "type": "integer" },
+        "usedCount": { "type": "integer" },
+        "note": { "type": "string" },
+        "revoked": { "type": "boolean" },
+        "createdByUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "durationDays", "maxUses", "usedCount", "revoked", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "CodeRedemption": {
+      "title": "CodeRedemption",
+      "description": "Atomic redemption receipt preventing duplicate code use by the same user.",
+      "type": "object",
+      "properties": {
+        "codeId": { "type": "string" },
+        "userId": { "type": "string" },
+        "durationDays": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["codeId", "userId", "durationDays", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profile and ratings document."
+    },
+    "/users/{userId}/games/{gameId}": {
+      "schema": { "$ref": "#/entities/SavedGame" },
+      "description": "Saved chess games owned by a user."
+    },
+    "/publicProfiles/{userId}": {
+      "schema": { "$ref": "#/entities/PublicProfile" },
+      "description": "Public leaderboard & search profile without PII."
+    },
+    "/usernames/{usernameLower}": {
+      "schema": { "$ref": "#/entities/UsernameLock" },
+      "description": "Unique username reservation."
+    },
+    "/onlineMatches/{matchId}": {
+      "schema": { "$ref": "#/entities/OnlineMatch" },
+      "description": "Live multiplayer chess matches."
+    },
+    "/premiumCodes/{codeId}": {
+      "schema": { "$ref": "#/entities/PremiumCode" },
+      "description": "Admin-generated time-limited Premium codes."
+    },
+    "/codeRedemptions/{redemptionId}": {
+      "schema": { "$ref": "#/entities/CodeRedemption" },
+      "description": "One-per-user redemption receipts."
+    }
+  }
+}

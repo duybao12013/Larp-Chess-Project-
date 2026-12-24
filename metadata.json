@@ -1,0 +1,6 @@
+{
+  "name": "LarpChess",
+  "description": "Neon-green chess arena with AI, pass-and-play, online multiplayer, daily puzzles, interactive lessons, game analysis with brilliant/blunder badges, English/Vietnamese switcher, and admin-issued Premium codes.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

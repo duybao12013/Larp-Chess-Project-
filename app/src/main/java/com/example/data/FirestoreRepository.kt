@@ -1,0 +1,804 @@
+package com.example.data
+
+import android.content.Context
+import com.example.R
+import com.example.chess.ChessEngine
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.Query
+import com.google.firebase.firestore.snapshots
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.tasks.await
+import kotlin.random.Random
+
+class FirestoreRepository(private val db: FirebaseFirestore) {
+
+    constructor(context: Context) : this(
+        FirebaseFirestore.getInstance(
+            context.applicationContext.getString(R.string.firestore_database_id)
+        )
+    )
+
+    private val auth = Firebase.auth
+
+    private fun requireUserId(): String =
+        auth.currentUser?.uid
+            ?: throw IllegalStateException("Please sign in with Google first.")
+
+    fun currentUserId(): String? = auth.currentUser?.uid
+
+    fun isCurrentUserAdmin(): Boolean {
+        val user = auth.currentUser ?: return false
+        return user.isEmailVerified && user.email.equals(ADMIN_EMAIL, ignoreCase = true)
+    }
+
+    // --- User Profile & Username ---
+
+    fun observeUserProfile(uid: String): Flow<UserProfile?> = flow {
+        if (uid.isBlank()) {
+            emit(null)
+            return@flow
+        }
+        val path = "users/$uid"
+        emitAll(
+            db.collection("users").document(uid)
+                .snapshots()
+                .map { snap ->
+                    if (!snap.exists()) null
+                    else snap.toObject(UserProfile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                }
+                .catch { error ->
+                    val fsErr = unwrapFirestoreError(error)
+                    if (fsErr == null && error is CancellationException) throw error
+                    if (auth.currentUser?.uid == uid) {
+                        handleFirestoreError(fsErr ?: error, OperationType.GET, path)
+                    }
+                    throw error
+                }
+        )
+    }
+
+    suspend fun ensureUserProfileExists(displayNameHint: String): Result<UserProfile> {
+        val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
+        val path = "users/$uid"
+        return try {
+            val docRef = db.collection("users").document(uid)
+            val snap = docRef.get().await()
+            if (snap.exists()) {
+                val existing = snap.toObject(UserProfile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                if (existing != null) return Result.success(existing)
+            }
+            val cleanBase = displayNameHint.replace(Regex("[^a-zA-Z0-9_]"), "")
+                .take(12)
+                .ifBlank { "Player" }
+            val username = "${cleanBase}_${uid.take(4).lowercase()}"
+                .replace(Regex("[^a-zA-Z0-9_]"), "")
+                .take(20)
+                .padEnd(4, 'x')
+            val lower = username.lowercase()
+            val email = auth.currentUser?.email ?: ""
+            val payload = mapOf(
+                "userId" to uid,
+                "username" to username,
+                "usernameLower" to lower,
+                "displayName" to displayNameHint.take(50).ifBlank { username },
+                "email" to email.take(120),
+                "rapidRating" to 1200L,
+                "blitzRating" to 1000L,
+                "bulletRating" to 900L,
+                "puzzleRating" to 850L,
+                "puzzleStreak" to 0L,
+                "gamesPlayed" to 0L,
+                "wins" to 0L,
+                "losses" to 0L,
+                "draws" to 0L,
+                "premiumUntilMillis" to 0L,
+                "boardTheme" to "classic",
+                "pieceStyle" to "classic",
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            val publicPayload = mapOf(
+                "userId" to uid,
+                "username" to username,
+                "usernameLower" to lower,
+                "rapidRating" to 1200L,
+                "blitzRating" to 1000L,
+                "bulletRating" to 900L,
+                "puzzleRating" to 850L,
+                "wins" to 0L,
+                "losses" to 0L,
+                "draws" to 0L,
+                "proBadge" to false,
+                "publicVisible" to true,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            val batch = db.batch()
+            batch.set(docRef, payload)
+            batch.set(db.collection("publicProfiles").document(uid), publicPayload)
+            batch.commit().await()
+            val created = docRef.get().await()
+                .toObject(UserProfile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                ?: UserProfile(userId = uid, username = username, usernameLower = lower, displayName = displayNameHint)
+            Result.success(created)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun claimUsername(desired: String, currentLower: String): Result<String> {
+        val clean = desired.trim()
+        if (!clean.matches(Regex("^[a-zA-Z0-9_]{3,20}$"))) {
+            return Result.failure(IllegalArgumentException("Username must be 3-20 letters, numbers, or _"))
+        }
+        val uid = try { requireUserId() } catch (e: Exception) { return Result.failure(e) }
+        val newLower = clean.lowercase()
+        val path = "usernames/$newLower"
+        return try {
+            db.runTransaction { tx ->
+                val lockRef = db.collection("usernames").document(newLower)
+                val lockSnap = tx.get(lockRef)
+                if (lockSnap.exists() && lockSnap.getString("userId") != uid) {
+                    throw IllegalStateException("USERNAME_TAKEN")
+                }
+                if (currentLower.isNotBlank() && currentLower != newLower) {
+                    val oldRef = db.collection("usernames").document(currentLower)
+                    val oldSnap = tx.get(oldRef)
+                    if (oldSnap.exists() && oldSnap.getString("userId") == uid) {
+                        tx.delete(oldRef)
+                    }
+                }
+                if (!lockSnap.exists()) {
+                    tx.set(
+                        lockRef,
+                        mapOf(
+                            "userId" to uid,
+                            "username" to clean,
+                            "createdAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                }
+                tx.update(
+                    db.collection("users").document(uid),
+                    mapOf(
+                        "username" to clean,
+                        "usernameLower" to newLower,
+                        "displayName" to clean,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                tx.update(
+                    db.collection("publicProfiles").document(uid),
+                    mapOf(
+                        "username" to clean,
+                        "usernameLower" to newLower,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+            }.await()
+            Result.success(clean)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun syncGameResultAndRatings(
+        rapid: Int,
+        blitz: Int,
+        bullet: Int,
+        puzzle: Int,
+        streak: Int,
+        winsDelta: Long,
+        lossesDelta: Long,
+        drawsDelta: Long,
+        hasPro: Boolean,
+        username: String
+    ): Result<Unit> {
+        val uid = try { requireUserId() } catch (e: Exception) { return Result.failure(e) }
+        val path = "users/$uid"
+        return try {
+            val batch = db.batch()
+            batch.update(
+                db.collection("users").document(uid),
+                mapOf(
+                    "rapidRating" to rapid.toLong().coerceIn(100, 4000),
+                    "blitzRating" to blitz.toLong().coerceIn(100, 4000),
+                    "bulletRating" to bullet.toLong().coerceIn(100, 4000),
+                    "puzzleRating" to puzzle.toLong().coerceIn(100, 4000),
+                    "puzzleStreak" to streak.toLong().coerceAtLeast(0),
+                    "gamesPlayed" to FieldValue.increment(winsDelta + lossesDelta + drawsDelta),
+                    "wins" to FieldValue.increment(winsDelta),
+                    "losses" to FieldValue.increment(lossesDelta),
+                    "draws" to FieldValue.increment(drawsDelta),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            )
+            batch.set(
+                db.collection("publicProfiles").document(uid),
+                mapOf(
+                    "userId" to uid,
+                    "username" to username.ifBlank { "Player" }.take(20),
+                    "usernameLower" to username.ifBlank { "player" }.lowercase().take(20),
+                    "rapidRating" to rapid.toLong().coerceIn(100, 4000),
+                    "blitzRating" to blitz.toLong().coerceIn(100, 4000),
+                    "bulletRating" to bullet.toLong().coerceIn(100, 4000),
+                    "puzzleRating" to puzzle.toLong().coerceIn(100, 4000),
+                    "wins" to FieldValue.increment(winsDelta),
+                    "losses" to FieldValue.increment(lossesDelta),
+                    "draws" to FieldValue.increment(drawsDelta),
+                    "proBadge" to hasPro,
+                    "publicVisible" to true,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                ),
+                com.google.firebase.firestore.SetOptions.merge()
+            )
+            batch.commit().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    // --- Saved Games ---
+
+    fun observeSavedGames(uid: String): Flow<List<SavedGame>> = flow {
+        if (uid.isBlank()) {
+            emit(emptyList())
+            return@flow
+        }
+        val path = "users/$uid/games"
+        emitAll(
+            db.collection("users").document(uid).collection("games")
+                .orderBy("createdAt", Query.Direction.DESCENDING)
+                .limit(40)
+                .snapshots()
+                .map { snap -> snap.toObjects(SavedGame::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
+                .catch { error ->
+                    val fsErr = unwrapFirestoreError(error)
+                    if (fsErr == null && error is CancellationException) throw error
+                    if (auth.currentUser?.uid == uid) {
+                        handleFirestoreError(fsErr ?: error, OperationType.LIST, path)
+                    }
+                    throw error
+                }
+        )
+    }
+
+    suspend fun saveGame(game: SavedGame): Result<Unit> {
+        val uid = try { requireUserId() } catch (e: Exception) { return Result.failure(e) }
+        val docRef = db.collection("users").document(uid).collection("games").document()
+        return try {
+            val payload = mapOf(
+                "mode" to game.mode.take(30),
+                "whiteName" to game.whiteName.take(40).ifBlank { "White" },
+                "blackName" to game.blackName.take(40).ifBlank { "Black" },
+                "result" to game.result.take(20),
+                "timeControl" to game.timeControl.take(20),
+                "movesSan" to game.movesSan.take(10000),
+                "finalFen" to game.finalFen.take(120),
+                "accuracyWhite" to game.accuracyWhite.coerceIn(0, 100),
+                "accuracyBlack" to game.accuracyBlack.coerceIn(0, 100),
+                "brilliantCount" to game.brilliantCount.coerceAtLeast(0),
+                "blunderCount" to game.blunderCount.coerceAtLeast(0),
+                "createdAt" to FieldValue.serverTimestamp()
+            )
+            docRef.set(payload).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, docRef.path)
+            Result.failure(e)
+        }
+    }
+
+    // --- Public Leaderboard & Search ---
+
+    fun observeLeaderboard(): Flow<List<PublicProfile>> = flow {
+        if (auth.currentUser == null) {
+            emit(emptyList())
+            return@flow
+        }
+        val path = "publicProfiles"
+        emitAll(
+            db.collection(path)
+                .whereEqualTo("publicVisible", true)
+                .limit(50)
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(PublicProfile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedByDescending { it.rapidRating }
+                }
+                .catch { error ->
+                    val fsErr = unwrapFirestoreError(error)
+                    if (fsErr == null && error is CancellationException) throw error
+                    if (auth.currentUser != null) {
+                        handleFirestoreError(fsErr ?: error, OperationType.LIST, path)
+                    }
+                    throw error
+                }
+        )
+    }
+
+    // --- Online Play ---
+
+    fun observeOpenMatches(): Flow<List<OnlineMatch>> = flow {
+        if (auth.currentUser == null) {
+            emit(emptyList())
+            return@flow
+        }
+        val path = "onlineMatches"
+        emitAll(
+            db.collection(path)
+                .whereEqualTo("status", "WAITING")
+                .limit(25)
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(OnlineMatch::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedByDescending { it.createdAt?.seconds ?: 0L }
+                }
+                .catch { error ->
+                    val fsErr = unwrapFirestoreError(error)
+                    if (fsErr == null && error is CancellationException) throw error
+                    if (auth.currentUser != null) {
+                        handleFirestoreError(fsErr ?: error, OperationType.LIST, path)
+                    }
+                    throw error
+                }
+        )
+    }
+
+    fun observeMyMatches(uid: String): Flow<List<OnlineMatch>> = flow {
+        if (uid.isBlank()) {
+            emit(emptyList())
+            return@flow
+        }
+        val path = "onlineMatches"
+        emitAll(
+            db.collection(path)
+                .whereArrayContains("memberUids", uid)
+                .limit(20)
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(OnlineMatch::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedByDescending { it.updatedAt?.seconds ?: 0L }
+                }
+                .catch { error ->
+                    val fsErr = unwrapFirestoreError(error)
+                    if (fsErr == null && error is CancellationException) throw error
+                    if (auth.currentUser?.uid == uid) {
+                        handleFirestoreError(fsErr ?: error, OperationType.LIST, path)
+                    }
+                    throw error
+                }
+        )
+    }
+
+    fun observeMatch(matchId: String): Flow<OnlineMatch?> = flow {
+        if (matchId.isBlank() || auth.currentUser == null) {
+            emit(null)
+            return@flow
+        }
+        val path = "onlineMatches/$matchId"
+        emitAll(
+            db.collection("onlineMatches").document(matchId)
+                .snapshots()
+                .map { snap ->
+                    if (!snap.exists()) null
+                    else snap.toObject(OnlineMatch::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                }
+                .catch { error ->
+                    val fsErr = unwrapFirestoreError(error)
+                    if (fsErr == null && error is CancellationException) throw error
+                    if (auth.currentUser != null) {
+                        handleFirestoreError(fsErr ?: error, OperationType.GET, path)
+                    }
+                    throw error
+                }
+        )
+    }
+
+    suspend fun createOnlineMatch(username: String, timeControlSec: Int, openLobby: Boolean): Result<OnlineMatch> {
+        val uid = try { requireUserId() } catch (e: Exception) { return Result.failure(e) }
+        val docRef = db.collection("onlineMatches").document()
+        val joinCode = randomCode(6)
+        val tcSec = timeControlSec.coerceIn(60, 7200).toLong()
+        val ms = tcSec * 1000L
+        return try {
+            val payload = mapOf(
+                "joinCode" to joinCode,
+                "status" to "WAITING",
+                "hostUid" to uid,
+                "memberUids" to listOf(uid),
+                "whiteUid" to uid,
+                "whiteName" to username.ifBlank { "Host" }.take(40),
+                "turn" to "WHITE",
+                "fen" to ChessEngine.START_FEN,
+                "movesUci" to "",
+                "lastMoveUci" to "",
+                "timeControlSec" to tcSec,
+                "whiteRemainingMs" to ms,
+                "blackRemainingMs" to ms,
+                "openLobby" to openLobby,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            docRef.set(payload).await()
+            val match = OnlineMatch(
+                docId = docRef.id,
+                joinCode = joinCode,
+                status = "WAITING",
+                hostUid = uid,
+                memberUids = listOf(uid),
+                whiteUid = uid,
+                whiteName = username.ifBlank { "Host" }.take(40),
+                turn = "WHITE",
+                fen = ChessEngine.START_FEN,
+                timeControlSec = tcSec,
+                whiteRemainingMs = ms,
+                blackRemainingMs = ms,
+                openLobby = openLobby
+            )
+            Result.success(match)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, docRef.path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun joinOnlineMatchById(matchId: String, username: String): Result<OnlineMatch> {
+        val uid = try { requireUserId() } catch (e: Exception) { return Result.failure(e) }
+        val docRef = db.collection("onlineMatches").document(matchId)
+        return try {
+            val joined = db.runTransaction { tx ->
+                val snap = tx.get(docRef)
+                val match = snap.toObject(OnlineMatch::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                    ?: throw IllegalStateException("MATCH_NOT_FOUND")
+                if (match.hostUid == uid || uid in match.memberUids) {
+                    return@runTransaction match
+                }
+                if (match.status != "WAITING") throw IllegalStateException("MATCH_FULL")
+                tx.update(
+                    docRef,
+                    mapOf(
+                        "guestUid" to uid,
+                        "memberUids" to listOf(match.hostUid, uid),
+                        "blackName" to username.ifBlank { "Guest" }.take(40),
+                        "status" to "ACTIVE",
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                match.copy(
+                    guestUid = uid,
+                    memberUids = listOf(match.hostUid, uid),
+                    blackName = username.ifBlank { "Guest" }.take(40),
+                    status = "ACTIVE"
+                )
+            }.await()
+            Result.success(joined)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docRef.path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun joinOnlineMatchByCode(rawCode: String, username: String): Result<OnlineMatch> {
+        val code = rawCode.trim().uppercase()
+        if (code.length != 6) return Result.failure(IllegalArgumentException("INVALID_CODE"))
+        return try {
+            val snap = db.collection("onlineMatches")
+                .whereEqualTo("status", "WAITING")
+                .whereEqualTo("joinCode", code)
+                .limit(1)
+                .get()
+                .await()
+            val doc = snap.documents.firstOrNull()
+                ?: return Result.failure(IllegalStateException("MATCH_NOT_FOUND"))
+            joinOnlineMatchById(doc.id, username)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.LIST, "onlineMatches")
+            Result.failure(e)
+        }
+    }
+
+    suspend fun submitOnlineMove(
+        matchId: String,
+        newFen: String,
+        movesUci: String,
+        lastMoveUci: String,
+        nextTurn: String,
+        whiteRemainingMs: Long,
+        blackRemainingMs: Long,
+        isFinished: Boolean,
+        winnerUid: String,
+        resultReason: String
+    ): Result<Unit> {
+        val path = "onlineMatches/$matchId"
+        return try {
+            val map = mutableMapOf<String, Any>(
+                "fen" to newFen.take(120),
+                "movesUci" to movesUci.take(10000),
+                "lastMoveUci" to lastMoveUci.take(10),
+                "turn" to nextTurn,
+                "whiteRemainingMs" to whiteRemainingMs.coerceAtLeast(0L),
+                "blackRemainingMs" to blackRemainingMs.coerceAtLeast(0L),
+                "drawOfferBy" to "",
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (isFinished) {
+                map["status"] = "FINISHED"
+                map["winnerUid"] = winnerUid.take(128)
+                map["resultReason"] = resultReason.take(40)
+            }
+            db.document(path).update(map).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun finishOnlineMatch(matchId: String, winnerUid: String, reason: String): Result<Unit> {
+        val path = "onlineMatches/$matchId"
+        return try {
+            db.document(path).update(
+                mapOf(
+                    "status" to "FINISHED",
+                    "winnerUid" to winnerUid.take(128),
+                    "resultReason" to reason.take(40),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun cancelWaitingMatch(matchId: String): Result<Unit> {
+        val path = "onlineMatches/$matchId"
+        return try {
+            db.document(path).update(
+                mapOf(
+                    "status" to "FINISHED",
+                    "resultReason" to "CANCELLED",
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun toggleDrawOffer(matchId: String, offerByUid: String): Result<Unit> {
+        val path = "onlineMatches/$matchId"
+        return try {
+            db.document(path).update(
+                mapOf(
+                    "drawOfferBy" to offerByUid.take(128),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    // --- Admin Premium Codes (Key + Days, ZERO real money) ---
+
+    fun observeAdminCodes(): Flow<List<PremiumCode>> = flow {
+        if (!isCurrentUserAdmin()) {
+            emit(emptyList())
+            return@flow
+        }
+        val path = "premiumCodes"
+        emitAll(
+            db.collection(path)
+                .orderBy("createdAt", Query.Direction.DESCENDING)
+                .limit(100)
+                .snapshots()
+                .map { snap -> snap.toObjects(PremiumCode::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
+                .catch { error ->
+                    val fsErr = unwrapFirestoreError(error)
+                    if (fsErr == null && error is CancellationException) throw error
+                    if (isCurrentUserAdmin()) {
+                        handleFirestoreError(fsErr ?: error, OperationType.LIST, path)
+                    }
+                    throw error
+                }
+        )
+    }
+
+    suspend fun createPremiumCode(
+        customKey: String,
+        durationDays: Int,
+        maxUses: Int,
+        note: String
+    ): Result<PremiumCode> {
+        val uid = try { requireUserId() } catch (e: Exception) { return Result.failure(e) }
+        val normalized = customKey.trim().uppercase()
+            .ifBlank { "LARP-${randomCode(4)}-${randomCode(4)}" }
+        if (!normalized.matches(Regex("^[A-Z0-9\\-]{6,32}$"))) {
+            return Result.failure(IllegalArgumentException("INVALID_KEY_FORMAT"))
+        }
+        val days = durationDays.coerceIn(1, 3650).toLong()
+        val uses = maxUses.coerceIn(1, 1000).toLong()
+        val cleanNote = note.trim().take(120)
+        val path = "premiumCodes/$normalized"
+        return try {
+            val docRef = db.collection("premiumCodes").document(normalized)
+            val exists = docRef.get().await().exists()
+            if (exists) return Result.failure(IllegalStateException("CODE_EXISTS"))
+            val payload = mapOf(
+                "code" to normalized,
+                "durationDays" to days,
+                "maxUses" to uses,
+                "usedCount" to 0L,
+                "note" to cleanNote,
+                "revoked" to false,
+                "createdByUid" to uid,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            docRef.set(payload).await()
+            Result.success(
+                PremiumCode(
+                    docId = normalized,
+                    code = normalized,
+                    durationDays = days,
+                    maxUses = uses,
+                    usedCount = 0L,
+                    note = cleanNote,
+                    revoked = false,
+                    createdByUid = uid
+                )
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun setCodeRevoked(codeId: String, revoked: Boolean): Result<Unit> {
+        val path = "premiumCodes/$codeId"
+        return try {
+            db.document(path).update(
+                mapOf(
+                    "revoked" to revoked,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Atomically redeems an Admin-issued Premium Code via Firestore Transaction.
+     * Enforces: code exists, not revoked, remaining uses > 0, not already redeemed by this user.
+     */
+    suspend fun redeemPremiumCode(rawCode: String): Result<Pair<Int, Long>> {
+        val uid = try { requireUserId() } catch (e: Exception) { return Result.failure(e) }
+        val codeId = rawCode.trim().uppercase()
+        if (!codeId.matches(Regex("^[A-Z0-9\\-]{6,32}$"))) {
+            return Result.failure(IllegalArgumentException("INVALID_CODE"))
+        }
+        val codeRef = db.collection("premiumCodes").document(codeId)
+        val receiptRef = db.collection("codeRedemptions").document("${codeId}_$uid")
+        val userRef = db.collection("users").document(uid)
+        val publicRef = db.collection("publicProfiles").document(uid)
+        return try {
+            val result = db.runTransaction { tx ->
+                val codeSnap = tx.get(codeRef)
+                if (!codeSnap.exists()) throw IllegalStateException("CODE_NOT_FOUND")
+                val code = codeSnap.toObject(PremiumCode::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                    ?: throw IllegalStateException("CODE_NOT_FOUND")
+                if (code.revoked) throw IllegalStateException("CODE_REVOKED")
+                if (code.usedCount >= code.maxUses) throw IllegalStateException("CODE_EXHAUSTED")
+
+                val receiptSnap = tx.get(receiptRef)
+                if (receiptSnap.exists()) throw IllegalStateException("ALREADY_REDEEMED")
+
+                val userSnap = tx.get(userRef)
+                val currentUntil = (userSnap.get("premiumUntilMillis") as? Number)?.toLong() ?: 0L
+                val now = System.currentTimeMillis()
+                val base = if (currentUntil > now) currentUntil else now
+                val newUntil = base + code.durationDays * 86_400_000L
+
+                tx.set(
+                    receiptRef,
+                    mapOf(
+                        "codeId" to codeId,
+                        "userId" to uid,
+                        "durationDays" to code.durationDays,
+                        "createdAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                tx.update(
+                    codeRef,
+                    mapOf(
+                        "usedCount" to (code.usedCount + 1L),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                tx.update(
+                    userRef,
+                    mapOf(
+                        "premiumUntilMillis" to newUntil,
+                        "lastRedeemedCodeId" to codeId,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                tx.update(
+                    publicRef,
+                    mapOf(
+                        "proBadge" to true,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                code.durationDays.toInt() to newUntil
+            }.await()
+            Result.success(result)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, codeRef.path)
+            Result.failure(e)
+        }
+    }
+
+    private fun unwrapFirestoreError(error: Throwable): FirebaseFirestoreException? =
+        generateSequence(error) { it.cause }
+            .filterIsInstance<FirebaseFirestoreException>()
+            .firstOrNull()
+
+    private fun randomCode(length: Int): String {
+        val chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+        return buildString {
+            repeat(length) { append(chars[Random.nextInt(chars.length)]) }
+        }
+    }
+}

@@ -1,0 +1,358 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        (request.auth.token.email_verified == true && request.auth.token.email == 'cfghh7882@gmail.com') ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() <= 128 &&
+             data.username is string && data.username.size() >= 3 && data.username.size() <= 20 &&
+             data.username.matches('^[a-zA-Z0-9_]+$') &&
+             data.usernameLower is string && data.usernameLower.size() >= 3 && data.usernameLower.size() <= 20 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 50 &&
+             (!('email' in data) || (data.email is string && data.email.size() <= 120)) &&
+             data.rapidRating is int && data.rapidRating >= 100 && data.rapidRating <= 4000 &&
+             data.blitzRating is int && data.blitzRating >= 100 && data.blitzRating <= 4000 &&
+             data.bulletRating is int && data.bulletRating >= 100 && data.bulletRating <= 4000 &&
+             data.puzzleRating is int && data.puzzleRating >= 100 && data.puzzleRating <= 4000 &&
+             (!('puzzleStreak' in data) || (data.puzzleStreak is int && data.puzzleStreak >= 0 && data.puzzleStreak <= 100000)) &&
+             (!('gamesPlayed' in data) || (data.gamesPlayed is int && data.gamesPlayed >= 0 && data.gamesPlayed <= 1000000)) &&
+             (!('wins' in data) || (data.wins is int && data.wins >= 0 && data.wins <= 1000000)) &&
+             (!('losses' in data) || (data.losses is int && data.losses >= 0 && data.losses <= 1000000)) &&
+             (!('draws' in data) || (data.draws is int && data.draws >= 0 && data.draws <= 1000000)) &&
+             data.premiumUntilMillis is int && data.premiumUntilMillis >= 0 && data.premiumUntilMillis <= 9999999999999 &&
+             (!('lastRedeemedCodeId' in data) || (data.lastRedeemedCodeId is string && data.lastRedeemedCodeId.size() <= 40)) &&
+             (!('boardTheme' in data) || (data.boardTheme is string && data.boardTheme.size() <= 30)) &&
+             (!('pieceStyle' in data) || (data.pieceStyle is string && data.pieceStyle.size() <= 30)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidPublicProfile(data) {
+      return data.userId is string && data.userId.size() <= 128 &&
+             data.username is string && data.username.size() >= 3 && data.username.size() <= 20 &&
+             data.usernameLower is string && data.usernameLower.size() >= 3 && data.usernameLower.size() <= 20 &&
+             data.rapidRating is int && data.rapidRating >= 100 && data.rapidRating <= 4000 &&
+             data.blitzRating is int && data.blitzRating >= 100 && data.blitzRating <= 4000 &&
+             data.bulletRating is int && data.bulletRating >= 100 && data.bulletRating <= 4000 &&
+             data.puzzleRating is int && data.puzzleRating >= 100 && data.puzzleRating <= 4000 &&
+             (!('wins' in data) || (data.wins is int && data.wins >= 0 && data.wins <= 1000000)) &&
+             (!('losses' in data) || (data.losses is int && data.losses >= 0 && data.losses <= 1000000)) &&
+             (!('draws' in data) || (data.draws is int && data.draws >= 0 && data.draws <= 1000000)) &&
+             data.proBadge is bool &&
+             data.publicVisible is bool &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidUsernameLock(data) {
+      return data.userId is string && data.userId.size() <= 128 &&
+             data.username is string && data.username.size() >= 3 && data.username.size() <= 20 &&
+             data.username.matches('^[a-zA-Z0-9_]+$') &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidSavedGame(data) {
+      return data.mode is string && data.mode.size() >= 1 && data.mode.size() <= 30 &&
+             data.whiteName is string && data.whiteName.size() >= 1 && data.whiteName.size() <= 40 &&
+             data.blackName is string && data.blackName.size() >= 1 && data.blackName.size() <= 40 &&
+             data.result is string && data.result.size() >= 1 && data.result.size() <= 20 &&
+             data.timeControl is string && data.timeControl.size() >= 1 && data.timeControl.size() <= 20 &&
+             data.movesSan is string && data.movesSan.size() <= 10000 &&
+             data.finalFen is string && data.finalFen.size() <= 120 &&
+             (!('accuracyWhite' in data) || (data.accuracyWhite is int && data.accuracyWhite >= 0 && data.accuracyWhite <= 100)) &&
+             (!('accuracyBlack' in data) || (data.accuracyBlack is int && data.accuracyBlack >= 0 && data.accuracyBlack <= 100)) &&
+             (!('brilliantCount' in data) || (data.brilliantCount is int && data.brilliantCount >= 0 && data.brilliantCount <= 500)) &&
+             (!('blunderCount' in data) || (data.blunderCount is int && data.blunderCount >= 0 && data.blunderCount <= 500)) &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidOnlineMatch(data) {
+      return data.joinCode is string && data.joinCode.size() == 6 && data.joinCode.matches('^[A-Z0-9]+$') &&
+             data.status in ['WAITING', 'ACTIVE', 'FINISHED'] &&
+             data.hostUid is string && data.hostUid.size() <= 128 &&
+             (!('guestUid' in data) || (data.guestUid is string && data.guestUid.size() <= 128)) &&
+             data.memberUids is list && data.memberUids.size() >= 1 && data.memberUids.size() <= 2 &&
+             data.memberUids[0] is string &&
+             data.whiteUid is string && data.whiteUid.size() <= 128 &&
+             data.whiteName is string && data.whiteName.size() >= 1 && data.whiteName.size() <= 40 &&
+             (!('blackName' in data) || (data.blackName is string && data.blackName.size() <= 40)) &&
+             data.turn in ['WHITE', 'BLACK'] &&
+             data.fen is string && data.fen.size() <= 120 &&
+             (!('movesUci' in data) || (data.movesUci is string && data.movesUci.size() <= 10000)) &&
+             (!('lastMoveUci' in data) || (data.lastMoveUci is string && data.lastMoveUci.size() <= 10)) &&
+             data.timeControlSec is int && data.timeControlSec >= 60 && data.timeControlSec <= 7200 &&
+             data.whiteRemainingMs is int && data.whiteRemainingMs >= 0 && data.whiteRemainingMs <= 7200000 &&
+             data.blackRemainingMs is int && data.blackRemainingMs >= 0 && data.blackRemainingMs <= 7200000 &&
+             (!('winnerUid' in data) || (data.winnerUid is string && data.winnerUid.size() <= 128)) &&
+             (!('resultReason' in data) || (data.resultReason is string && data.resultReason.size() <= 40)) &&
+             (!('drawOfferBy' in data) || (data.drawOfferBy is string && data.drawOfferBy.size() <= 128)) &&
+             data.openLobby is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidPremiumCode(data) {
+      return data.code is string && data.code.size() >= 6 && data.code.size() <= 32 &&
+             data.code.matches('^[A-Z0-9\\-]+$') &&
+             data.durationDays is int && data.durationDays >= 1 && data.durationDays <= 3650 &&
+             data.maxUses is int && data.maxUses >= 1 && data.maxUses <= 1000 &&
+             data.usedCount is int && data.usedCount >= 0 && data.usedCount <= data.maxUses &&
+             (!('note' in data) || (data.note is string && data.note.size() <= 120)) &&
+             data.revoked is bool &&
+             data.createdByUid is string && data.createdByUid.size() <= 128 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidRedemption(data) {
+      return data.codeId is string && data.codeId.size() >= 6 && data.codeId.size() <= 32 &&
+             data.userId is string && data.userId.size() <= 128 &&
+             data.durationDays is int && data.durationDays >= 1 && data.durationDays <= 3650 &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidRedemptionProfileUpdate(userId) {
+      let codeId = incoming().lastRedeemedCodeId;
+      let redemptionPath = /databases/$(database)/documents/codeRedemptions/$(codeId + '_' + userId);
+      let codePath = /databases/$(database)/documents/premiumCodes/$(codeId);
+      return incoming().diff(existing()).affectedKeys().hasOnly(['premiumUntilMillis', 'lastRedeemedCodeId', 'updatedAt']) &&
+             codeId is string && codeId.size() >= 6 && codeId.size() <= 32 &&
+             !exists(redemptionPath) &&
+             existsAfter(redemptionPath) &&
+             getAfter(redemptionPath).data.userId == userId &&
+             getAfter(redemptionPath).data.codeId == codeId &&
+             get(codePath).data.revoked == false &&
+             get(codePath).data.usedCount < get(codePath).data.maxUses &&
+             incoming().premiumUntilMillis <= ((existing().premiumUntilMillis > request.time.toMillis() ? existing().premiumUntilMillis : request.time.toMillis()) + (get(codePath).data.durationDays * 86400000) + 120000) &&
+             incoming().premiumUntilMillis >= existing().premiumUntilMillis;
+    }
+
+    // Admin registry (read-only for self check)
+    match /admins/{adminUid} {
+      allow get: if isSignedIn() && (request.auth.uid == adminUid || isAdmin());
+      allow list, write: if false;
+    }
+
+    // Private user profiles (PII protected: owner or admin only)
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().premiumUntilMillis == 0 &&
+                       incoming().keys().hasAll(['userId', 'username', 'usernameLower', 'displayName', 'rapidRating', 'blitzRating', 'bulletRating', 'puzzleRating', 'premiumUntilMillis', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'username', 'usernameLower', 'displayName', 'email', 'rapidRating', 'blitzRating', 'bulletRating', 'puzzleRating', 'puzzleStreak', 'gamesPlayed', 'wins', 'losses', 'draws', 'premiumUntilMillis', 'lastRedeemedCodeId', 'boardTheme', 'pieceStyle', 'createdAt', 'updatedAt']) &&
+                       isValidUserProfile(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt && (
+                         isAdmin() ||
+                         (request.auth.uid == userId &&
+                          incoming().premiumUntilMillis == existing().premiumUntilMillis &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['username', 'usernameLower', 'displayName', 'rapidRating', 'blitzRating', 'bulletRating', 'puzzleRating', 'puzzleStreak', 'gamesPlayed', 'wins', 'losses', 'draws', 'boardTheme', 'pieceStyle', 'updatedAt'])) ||
+                         (request.auth.uid == userId && isValidRedemptionProfileUpdate(userId))
+                       );
+
+      allow delete: if isAdmin();
+
+      // Saved games subcollection scoped cleanly by userId wildcard
+      match /games/{gameId} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(gameId) && (request.auth.uid == userId || isAdmin());
+        allow list: if isSignedIn() && (request.auth.uid == userId || isAdmin());
+        allow create: if isSignedIn() && isValidId(userId) && isValidId(gameId) && request.auth.uid == userId &&
+                         incoming().keys().hasAll(['mode', 'whiteName', 'blackName', 'result', 'timeControl', 'movesSan', 'finalFen', 'createdAt']) &&
+                         incoming().keys().hasOnly(['mode', 'whiteName', 'blackName', 'result', 'timeControl', 'movesSan', 'finalFen', 'accuracyWhite', 'accuracyBlack', 'brilliantCount', 'blunderCount', 'createdAt']) &&
+                         isValidSavedGame(incoming());
+        allow update: if false;
+        allow delete: if isSignedIn() && isValidId(userId) && isValidId(gameId) && (request.auth.uid == userId || isAdmin());
+      }
+    }
+
+    // Non-PII Public Profiles (Leaderboards & Online Username Search)
+    match /publicProfiles/{userId} {
+      allow get: if isSignedIn() && isValidId(userId);
+      allow list: if isSignedIn() && resource.data.publicVisible == true;
+
+      allow create: if isSignedIn() && isValidId(userId) && request.auth.uid == userId &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll(['userId', 'username', 'usernameLower', 'rapidRating', 'blitzRating', 'bulletRating', 'puzzleRating', 'proBadge', 'publicVisible', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'username', 'usernameLower', 'rapidRating', 'blitzRating', 'bulletRating', 'puzzleRating', 'wins', 'losses', 'draws', 'proBadge', 'publicVisible', 'updatedAt']) &&
+                       isValidPublicProfile(incoming());
+
+      allow update: if isSignedIn() && isValidId(userId) &&
+                       isValidPublicProfile(incoming()) &&
+                       incoming().userId == existing().userId && (
+                         isAdmin() ||
+                         (request.auth.uid == userId &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['username', 'usernameLower', 'rapidRating', 'blitzRating', 'bulletRating', 'puzzleRating', 'wins', 'losses', 'draws', 'proBadge', 'publicVisible', 'updatedAt']))
+                       );
+
+      allow delete: if isAdmin();
+    }
+
+    // Username uniqueness reservation
+    match /usernames/{usernameLower} {
+      allow get: if isSignedIn() && isValidId(usernameLower);
+      allow list: if false;
+      allow create: if isSignedIn() && isValidId(usernameLower) &&
+                       usernameLower.matches('^[a-z0-9_]+$') &&
+                       usernameLower.size() >= 3 && usernameLower.size() <= 20 &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().username.lower() == usernameLower &&
+                       incoming().keys().hasAll(['userId', 'username', 'createdAt']) &&
+                       incoming().keys().hasOnly(['userId', 'username', 'createdAt']) &&
+                       isValidUsernameLock(incoming());
+      allow update: if false;
+      allow delete: if isSignedIn() && isValidId(usernameLower) && (existing().userId == request.auth.uid || isAdmin());
+    }
+
+    // Real-time online multiplayer matches
+    match /onlineMatches/{matchId} {
+      allow get: if isSignedIn() && isValidId(matchId) && (
+        existing().status == 'WAITING' ||
+        request.auth.uid in existing().memberUids ||
+        isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.status == 'WAITING' ||
+        request.auth.uid in resource.data.memberUids
+      );
+
+      allow create: if isSignedIn() && isValidId(matchId) &&
+                       incoming().hostUid == request.auth.uid &&
+                       incoming().status == 'WAITING' &&
+                       incoming().memberUids.size() == 1 &&
+                       incoming().memberUids[0] == request.auth.uid &&
+                       incoming().whiteUid == request.auth.uid &&
+                       incoming().turn == 'WHITE' &&
+                       incoming().keys().hasAll(['joinCode', 'status', 'hostUid', 'memberUids', 'whiteUid', 'whiteName', 'turn', 'fen', 'timeControlSec', 'whiteRemainingMs', 'blackRemainingMs', 'openLobby', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['joinCode', 'status', 'hostUid', 'guestUid', 'memberUids', 'whiteUid', 'whiteName', 'blackName', 'turn', 'fen', 'movesUci', 'lastMoveUci', 'timeControlSec', 'whiteRemainingMs', 'blackRemainingMs', 'winnerUid', 'resultReason', 'drawOfferBy', 'openLobby', 'createdAt', 'updatedAt']) &&
+                       isValidOnlineMatch(incoming());
+
+      allow update: if isSignedIn() && isValidId(matchId) && isValidOnlineMatch(incoming()) &&
+                       incoming().hostUid == existing().hostUid &&
+                       incoming().joinCode == existing().joinCode &&
+                       incoming().createdAt == existing().createdAt && (
+                         isAdmin() ||
+                         // Join open or code-shared waiting match
+                         (existing().status == 'WAITING' &&
+                          incoming().status == 'ACTIVE' &&
+                          request.auth.uid != existing().hostUid &&
+                          incoming().guestUid == request.auth.uid &&
+                          incoming().memberUids.size() == 2 &&
+                          existing().hostUid in incoming().memberUids &&
+                          request.auth.uid in incoming().memberUids &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['guestUid', 'memberUids', 'blackName', 'status', 'updatedAt'])) ||
+                         // Cancel waiting match by host
+                         (existing().status == 'WAITING' &&
+                          existing().hostUid == request.auth.uid &&
+                          incoming().status == 'FINISHED' &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'resultReason', 'updatedAt'])) ||
+                         // Active match: make move (participant only)
+                         (existing().status == 'ACTIVE' &&
+                          request.auth.uid in existing().memberUids &&
+                          incoming().status == 'ACTIVE' &&
+                          incoming().memberUids == existing().memberUids &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['fen', 'movesUci', 'lastMoveUci', 'turn', 'whiteRemainingMs', 'blackRemainingMs', 'drawOfferBy', 'updatedAt'])) ||
+                         // Active match: finish / resign / checkmate / draw / timeout
+                         (existing().status == 'ACTIVE' &&
+                          request.auth.uid in existing().memberUids &&
+                          incoming().status == 'FINISHED' &&
+                          incoming().memberUids == existing().memberUids &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'fen', 'movesUci', 'lastMoveUci', 'turn', 'whiteRemainingMs', 'blackRemainingMs', 'winnerUid', 'resultReason', 'drawOfferBy', 'updatedAt'])) ||
+                         // Active match: draw offer toggle
+                         (existing().status == 'ACTIVE' &&
+                          request.auth.uid in existing().memberUids &&
+                          incoming().status == 'ACTIVE' &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['drawOfferBy', 'updatedAt']))
+                       );
+
+      allow delete: if isAdmin();
+    }
+
+    // Admin-issued Premium Codes (no real-money purchases)
+    match /premiumCodes/{codeId} {
+      allow get: if isSignedIn() && isValidId(codeId);
+      allow list: if isAdmin();
+
+      allow create: if isAdmin() && isValidId(codeId) &&
+                       incoming().code == codeId &&
+                       incoming().createdByUid == request.auth.uid &&
+                       incoming().usedCount == 0 &&
+                       incoming().revoked == false &&
+                       incoming().keys().hasAll(['code', 'durationDays', 'maxUses', 'usedCount', 'revoked', 'createdByUid', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['code', 'durationDays', 'maxUses', 'usedCount', 'note', 'revoked', 'createdByUid', 'createdAt', 'updatedAt']) &&
+                       isValidPremiumCode(incoming());
+
+      allow update: if isSignedIn() && isValidId(codeId) && isValidPremiumCode(incoming()) &&
+                       incoming().code == existing().code &&
+                       incoming().createdByUid == existing().createdByUid &&
+                       incoming().createdAt == existing().createdAt && (
+                         isAdmin() ||
+                         (existing().revoked == false &&
+                          existing().usedCount < existing().maxUses &&
+                          incoming().usedCount == existing().usedCount + 1 &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['usedCount', 'updatedAt']) &&
+                          !exists(/databases/$(database)/documents/codeRedemptions/$(codeId + '_' + request.auth.uid)) &&
+                          existsAfter(/databases/$(database)/documents/codeRedemptions/$(codeId + '_' + request.auth.uid)))
+                       );
+
+      allow delete: if isAdmin();
+    }
+
+    // Atomic redemption receipt (one per user per code)
+    match /codeRedemptions/{redemptionId} {
+      allow get: if isSignedIn() && isValidId(redemptionId) && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+
+      allow create: if isSignedIn() && isValidId(redemptionId) &&
+                       incoming().userId == request.auth.uid &&
+                       redemptionId == incoming().codeId + '_' + request.auth.uid &&
+                       incoming().keys().hasAll(['codeId', 'userId', 'durationDays', 'createdAt']) &&
+                       incoming().keys().hasOnly(['codeId', 'userId', 'durationDays', 'createdAt']) &&
+                       isValidRedemption(incoming()) &&
+                       get(/databases/$(database)/documents/premiumCodes/$(incoming().codeId)).data.revoked == false &&
+                       get(/databases/$(database)/documents/premiumCodes/$(incoming().codeId)).data.usedCount < get(/databases/$(database)/documents/premiumCodes/$(incoming().codeId)).data.maxUses &&
+                       get(/databases/$(database)/documents/premiumCodes/$(incoming().codeId)).data.durationDays == incoming().durationDays &&
+                       getAfter(/databases/$(database)/documents/premiumCodes/$(incoming().codeId)).data.usedCount == get(/databases/$(database)/documents/premiumCodes/$(incoming().codeId)).data.usedCount + 1;
+
+      allow update, delete: if isAdmin();
+    }
+  }
+}
