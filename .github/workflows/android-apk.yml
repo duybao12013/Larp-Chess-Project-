@@ -151,6 +151,13 @@ jobs:
               fi
               set -o pipefail
               ls -la "$SDK_DIR/platforms" "$SDK_DIR/build-tools" || true
+              if [ ! -d "$SDK_DIR/platforms/android-37.0" ] && [ ! -d "$SDK_DIR/platforms/android-37" ]; then
+                echo "::warning::platforms;android-37.0 is still not installed after sdkmanager."
+                {
+                  echo "### SDK Setup Notice"
+                  echo "Missing \`platforms/android-37.0\` under \`$SDK_DIR\`."
+                } >> "$GITHUB_STEP_SUMMARY"
+              fi
             else
               echo "Warning: sdkmanager not found under $SDK_DIR"
             fi
@@ -160,12 +167,32 @@ jobs:
 
       - name: Build Debug APK
         run: |
+          sed -i 's/\r$//' gradlew
           chmod +x gradlew
+          set +e
           ./gradlew :app:assembleDebug \
             --no-daemon \
             --no-configuration-cache \
             --stacktrace \
-            -Dorg.gradle.jvmargs="-Xmx3g -Dfile.encoding=UTF-8"
+            -Dorg.gradle.jvmargs="-Xmx3g -Dfile.encoding=UTF-8" 2>&1 | tee /tmp/gradle-build.log
+          BUILD_STATUS=${PIPESTATUS[0]}
+          set -e
+          if [ "$BUILD_STATUS" -ne 0 ]; then
+            ERR_SUMMARY="$(grep -E -m 6 '^(FAILURE:|> |e: |Caused by:|Execution failed)' /tmp/gradle-build.log | head -c 900 | tr '\n' ' ' || true)"
+            if [ -n "$ERR_SUMMARY" ]; then
+              echo "::error title=Gradle Build Failed::${ERR_SUMMARY}"
+            else
+              LAST_ERR="$(tail -n 10 /tmp/gradle-build.log | head -c 900 | tr '\n' ' ' || true)"
+              echo "::error title=Gradle Build Failed::${LAST_ERR}"
+            fi
+            {
+              echo "### Gradle Build Failure (last 60 lines)"
+              echo '```text'
+              tail -n 60 /tmp/gradle-build.log
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit "$BUILD_STATUS"
+          fi
 
       - name: Rename APK output
         run: |
