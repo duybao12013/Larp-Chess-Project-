@@ -138,13 +138,18 @@ jobs:
               echo "Using sdkmanager: $SDKMANAGER"
               set +o pipefail
               yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
-              set -o pipefail
-              if [ ! -d "$SDK_DIR/platforms/android-37.0" ] && [ ! -d "$SDK_DIR/platforms/android-37" ]; then
-                "$SDKMANAGER" "platforms;android-37.0" || "$SDKMANAGER" "platforms;android-37" || true
+              if [ ! -d "$SDK_DIR/platforms/android-37.0" ]; then
+                echo "Installing platforms;android-37.0..."
+                yes | "$SDKMANAGER" --install "platforms;android-37.0" || true
+              fi
+              if [ -d "$SDK_DIR/platforms/android-37.0" ] && [ ! -e "$SDK_DIR/platforms/android-37" ]; then
+                ln -s "$SDK_DIR/platforms/android-37.0" "$SDK_DIR/platforms/android-37"
               fi
               if [ ! -d "$SDK_DIR/build-tools/37.0.0" ]; then
-                "$SDKMANAGER" "build-tools;37.0.0" || true
+                echo "Installing build-tools;37.0.0..."
+                yes | "$SDKMANAGER" --install "build-tools;37.0.0" || true
               fi
+              set -o pipefail
               ls -la "$SDK_DIR/platforms" "$SDK_DIR/build-tools" || true
             else
               echo "Warning: sdkmanager not found under $SDK_DIR"
