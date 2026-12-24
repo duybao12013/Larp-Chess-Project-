@@ -13,34 +13,15 @@
         }
       },
       "oauth_client": [
-        {
-          "client_id": "722138153700-mjr3chi1apooovkslvaj7o9637b366e.apps.googleusercontent.com",
-          "client_type": 1,
-          "android_info": {
-            "package_name": "com.aistudio.larpchess.kxmpvz",
-            "certificate_hash": "5ed33b8734d0c1622cadd572700951c8e695e50a"
-          }
-        },
-        {
-          "client_id": "722138153700-k62e3mujaujsenautnovt6pnfvi5pemv.apps.googleusercontent.com",
-          "client_type": 3
-        }
+        {"client_id":"722138153700-52q9470o6paggvphtibp7mfbj98qtst1.apps.googleusercontent.com","client_type":1,"android_info":{"package_name":"com.aistudio.larpchess.kxmpvz","certificate_hash":"f79faa59b5f8c485d853865ce283bd10663b614b"}},
+        {"client_id":"722138153700-94bndvgbm015dqvg8ail1fk0dqihvfug.apps.googleusercontent.com","client_type":1,"android_info":{"package_name":"com.aistudio.larpchess.kxmpvz","certificate_hash":"bf7d415f89593bd3cd4878451aa642c3f7007cd4"}},
+        {"client_id":"722138153700-baie86gb1jf77vfcgac6kjvr6gtrjs33.apps.googleusercontent.com","client_type":1,"android_info":{"package_name":"com.aistudio.larpchess.kxmpvz","certificate_hash":"f3b387df92819a09d34a2e3fb6320df8d477b970"}},
+        {"client_id":"722138153700-mjr3chi1apooovkslvaj7o9637b366f4.apps.googleusercontent.com","client_type":1,"android_info":{"package_name":"com.aistudio.larpchess.kxmpvz","certificate_hash":"5ed33b8734d0c1622cadd572700951c8e695e50a"}},
+        {"client_id":"722138153700-t10a65u2c7n1ccsi6tpi7j6o0u109u9g.apps.googleusercontent.com","client_type":1,"android_info":{"package_name":"com.aistudio.larpchess.kxmpvz","certificate_hash":"d66fe2af4de15d9c0d71f0eb700d4245880f2c0c"}},
+        {"client_id":"722138153700-k62e3mujaujsenautnovt6pnfvi5pemv.apps.googleusercontent.com","client_type":3}
       ],
-      "api_key": [
-        {
-          "current_key": "AIzaSyBrmfjQ3ezRRJC6DnZLQtdrp8D-0tk74z0"
-        }
-      ],
-      "services": {
-        "appinvite_service": {
-          "other_platform_oauth_client": [
-            {
-              "client_id": "722138153700-k62e3mujaujsenautnovt6pnfvi5pemv.apps.googleusercontent.com",
-              "client_type": 3
-            }
-          ]
-        }
-      }
+      "api_key": [{"current_key":"AIzaSyBrmfjQ3ezRRJC6DnZLQtdrp8D-0tk74z0"}],
+      "services": {"appinvite_service":{"other_platform_oauth_client":[{"client_id":"722138153700-k62e3mujaujsenautnovt6pnfvi5pemv.apps.googleusercontent.com","client_type":3}]}}
     }
   ],
   "configuration_version": "1"
