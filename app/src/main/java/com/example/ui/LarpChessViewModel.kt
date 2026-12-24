@@ -3,13 +3,18 @@ package com.example.ui
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.BuildConfig
+import com.example.chess.EloRatingSystem
 import com.example.chess.GameAnalysisResult
+import com.example.chess.OnlineEloOutcome
+import com.example.chess.StartingSkillTier
 import com.example.data.AccentPalette
 import com.example.data.AppLanguage
 import com.example.data.AppPreferences
 import com.example.data.BoardTheme
 import com.example.data.CustomMediaStorage
 import com.example.data.FirestoreRepository
+import com.example.data.GlobalTrialConfig
 import com.example.data.LarpStylePack
 import com.example.data.LocalAdminAuth
 import com.example.data.LocalChessDatabase
@@ -134,6 +139,16 @@ class LarpChessViewModel @JvmOverloads constructor(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    val globalTrial: StateFlow<GlobalTrialConfig?> = _firebaseUser
+        .flatMapLatest { user ->
+            if (user == null) flowOf(null)
+            else firestoreRepo.observeGlobalTrial().catch { e ->
+                if (unwrapFs(e) == null && e is CancellationException) throw e
+                emit(null)
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
     val adminCodes: StateFlow<List<PremiumCode>> = _firebaseUser
         .flatMapLatest { user ->
             if (user == null || !firestoreRepo.isCurrentUserAdmin()) flowOf(emptyList())
@@ -150,6 +165,9 @@ class LarpChessViewModel @JvmOverloads constructor(
     private val _showUsernameDialog = MutableStateFlow(false)
     val showUsernameDialog: StateFlow<Boolean> = _showUsernameDialog.asStateFlow()
 
+    private val _showSkillTierDialog = MutableStateFlow(false)
+    val showSkillTierDialog: StateFlow<Boolean> = _showSkillTierDialog.asStateFlow()
+
     private val _localAdminUnlocked = MutableStateFlow(false)
     val localAdminUnlocked: StateFlow<Boolean> = _localAdminUnlocked.asStateFlow()
 
@@ -161,8 +179,12 @@ class LarpChessViewModel @JvmOverloads constructor(
         if (user != null) {
             viewModelScope.launch {
                 val res = firestoreRepo.ensureUserProfileExists(user.displayName ?: "Player")
-                if (res.isFailure) {
-                    _snackbar.emit(res.exceptionOrNull()?.localizedMessage ?: "Profile sync issue")
+                res.onSuccess { profile ->
+                    if (!profile.startingTierChosen && profile.onlineGamesPlayed == 0L) {
+                        _showSkillTierDialog.value = true
+                    }
+                }.onFailure { err ->
+                    _snackbar.emit(err.localizedMessage ?: "Profile sync issue")
                 }
             }
         }
@@ -172,7 +194,14 @@ class LarpChessViewModel @JvmOverloads constructor(
 
     fun isAdmin(): Boolean = isCloudAdmin() || _localAdminUnlocked.value
 
-    fun hasActivePremium(): Boolean = cloudProfile.value?.hasActivePremium() == true
+    fun hasPersonalPremium(): Boolean = cloudProfile.value?.hasActivePremium() == true
+
+    fun isGlobalTrialActive(): Boolean = globalTrial.value?.isActive() == true
+
+    /** Active Pro access via redeemed personal code, active Admin global Free Trial, or Admin role. */
+    fun hasActivePremium(): Boolean = hasPersonalPremium() || isGlobalTrialActive() || isAdmin()
+
+    fun effectiveStylePack(): LarpStylePack = preferences.value.effectiveStylePack(hasActivePremium())
 
     fun activeDisplayName(): String {
         val cp = cloudProfile.value
@@ -203,6 +232,33 @@ class LarpChessViewModel @JvmOverloads constructor(
         _showUsernameDialog.value = false
     }
 
+    fun openSkillTierDialog() {
+        _showSkillTierDialog.value = true
+    }
+
+    fun dismissSkillTierDialog() {
+        _showSkillTierDialog.value = false
+    }
+
+    fun selectStartingSkillTier(tier: StartingSkillTier) {
+        viewModelScope.launch {
+            _showSkillTierDialog.value = false
+            prefsRepo.saveGuestSkillTier(tier.key, tier.startingElo)
+            if (_firebaseUser.value != null) {
+                val res = firestoreRepo.saveStartingSkillTier(tier, activeDisplayName(), hasPersonalPremium() || isGlobalTrialActive())
+                res.onFailure {
+                    _snackbar.emit(it.localizedMessage ?: "Failed to save starting Elo")
+                }
+            }
+            val msg = if (preferences.value.language == AppLanguage.VIETNAMESE) {
+                "Bắt đầu xếp hạng từ ${tier.startingElo} Elo! (5 trận đầu cộng nhanh)"
+            } else {
+                "Starting rank set to ${tier.startingElo} Elo! (First 5 online games boosted)"
+            }
+            _snackbar.emit(msg)
+        }
+    }
+
     fun postMessage(msg: String) {
         viewModelScope.launch { _snackbar.emit(msg) }
     }
@@ -222,6 +278,16 @@ class LarpChessViewModel @JvmOverloads constructor(
     fun setSelectedAvatarId(avatarId: String) = viewModelScope.launch { prefsRepo.setSelectedAvatarId(avatarId) }
 
     fun setActiveStylePack(pack: LarpStylePack) = viewModelScope.launch {
+        if (pack != LarpStylePack.NONE && !hasActivePremium()) {
+            _snackbar.emit(
+                if (preferences.value.language == AppLanguage.VIETNAMESE) {
+                    "Gói phong cách cần Larp Premium hoặc Free Trial đang mở!"
+                } else {
+                    "Style Packs require Larp Premium or an active Free Trial!"
+                }
+            )
+            return@launch
+        }
         prefsRepo.setActiveStylePack(pack)
     }
 
@@ -241,6 +307,16 @@ class LarpChessViewModel @JvmOverloads constructor(
     }
 
     fun importCustomMoveSound(uri: Uri) = viewModelScope.launch {
+        if (!hasActivePremium()) {
+            _snackbar.emit(
+                if (preferences.value.language == AppLanguage.VIETNAMESE) {
+                    "Âm thanh tùy chỉnh cần Larp Premium hoặc Free Trial!"
+                } else {
+                    "Custom sounds require Larp Premium or an active Free Trial!"
+                }
+            )
+            return@launch
+        }
         val res = CustomMediaStorage.copyAudioFromUri(getApplication(), uri, "custom_move")
         res.onSuccess { path ->
             prefsRepo.setCustomMoveSoundPath(path)
@@ -256,6 +332,16 @@ class LarpChessViewModel @JvmOverloads constructor(
     }
 
     fun importCustomWinSound(uri: Uri) = viewModelScope.launch {
+        if (!hasActivePremium()) {
+            _snackbar.emit(
+                if (preferences.value.language == AppLanguage.VIETNAMESE) {
+                    "Âm thanh tùy chỉnh cần Larp Premium hoặc Free Trial!"
+                } else {
+                    "Custom sounds require Larp Premium or an active Free Trial!"
+                }
+            )
+            return@launch
+        }
         val res = CustomMediaStorage.copyAudioFromUri(getApplication(), uri, "custom_win")
         res.onSuccess { path ->
             prefsRepo.setCustomWinSoundPath(path)
@@ -285,37 +371,29 @@ class LarpChessViewModel @JvmOverloads constructor(
         prefsRepo.setCustomIconPath("")
     }
 
-    fun setupLocalAdmin(username: String, password: String, onDone: (Boolean, String?) -> Unit) = viewModelScope.launch {
-        val cleanUser = username.trim()
-        if (cleanUser.length < 3 || password.length < 4) {
-            onDone(false, if (preferences.value.language == AppLanguage.VIETNAMESE) "Tên >= 3 ký tự và mật khẩu >= 4 ký tự" else "Username >= 3 chars and password >= 4 chars")
-            return@launch
+    fun unlockSecretAdmin(username: String, password: String, onDone: (Boolean, String?) -> Unit) {
+        val isVi = preferences.value.language == AppLanguage.VIETNAMESE
+        val secretUser = BuildConfig.LARP_ADMIN_USERNAME
+        val secretPass = BuildConfig.LARP_ADMIN_PASSWORD
+        if (!LocalAdminAuth.areSecretsConfigured(secretUser, secretPass)) {
+            onDone(
+                false,
+                if (isVi) "Chưa cấu hình LARP_ADMIN_USERNAME / LARP_ADMIN_PASSWORD trong mục Secrets."
+                else "Admin secrets are not configured in AI Studio Secrets yet."
+            )
+            return
         }
-        val salt = LocalAdminAuth.createSaltBase64()
-        val hash = LocalAdminAuth.hashPassword(password, salt)
-        prefsRepo.saveLocalAdminCredentials(cleanUser, salt, hash)
-        _localAdminUnlocked.value = true
-        onDone(true, null)
-    }
-
-    fun unlockLocalAdmin(username: String, password: String, onDone: (Boolean, String?) -> Unit) {
-        val p = preferences.value
-        val ok = LocalAdminAuth.verify(username, password, p.localAdminUsername, p.localAdminSalt, p.localAdminHash)
+        val ok = LocalAdminAuth.verifyAgainstSecrets(username, password, secretUser, secretPass)
         if (ok) {
             _localAdminUnlocked.value = true
             onDone(true, null)
         } else {
-            onDone(false, if (p.language == AppLanguage.VIETNAMESE) "Sai tên đăng nhập hoặc mật khẩu Admin" else "Invalid admin username or password")
+            onDone(false, if (isVi) "Sai thông tin đăng nhập" else "Invalid credentials")
         }
     }
 
     fun lockLocalAdmin() {
         _localAdminUnlocked.value = false
-    }
-
-    fun resetLocalAdmin() = viewModelScope.launch {
-        _localAdminUnlocked.value = false
-        prefsRepo.clearLocalAdminCredentials()
     }
 
     fun setBoardTheme(theme: BoardTheme) = viewModelScope.launch {
@@ -405,26 +483,74 @@ class LarpChessViewModel @JvmOverloads constructor(
                     brilliantCount = entity.brilliantCount.toLong(),
                     blunderCount = entity.blunderCount.toLong()
                 )
+                // Online matches only affect Elo rating and Rank titles; local games keep ratings unchanged.
                 firestoreRepo.saveGame(saved)
-                val prefs = preferences.value
-                val cp = cloudProfile.value
-                val delta = when (outcomeForUser) { 1 -> 18; -1 -> -14; else -> 2 }
-                val newRapid = ((cp?.rapidRating?.toInt() ?: prefs.guestRapid) + if (timeControlKey == "rapid") delta else 0).coerceIn(100, 4000)
-                val newBlitz = ((cp?.blitzRating?.toInt() ?: prefs.guestBlitz) + if (timeControlKey == "blitz") delta else 0).coerceIn(100, 4000)
-                val newBullet = ((cp?.bulletRating?.toInt() ?: prefs.guestBullet) + if (timeControlKey == "bullet") delta else 0).coerceIn(100, 4000)
-                firestoreRepo.syncGameResultAndRatings(
-                    rapid = newRapid,
-                    blitz = newBlitz,
-                    bullet = newBullet,
-                    puzzle = cp?.puzzleRating?.toInt() ?: prefs.guestPuzzleRating,
-                    streak = cp?.puzzleStreak?.toInt() ?: prefs.guestPuzzleStreak,
-                    winsDelta = if (outcomeForUser == 1) 1L else 0L,
-                    lossesDelta = if (outcomeForUser == -1) 1L else 0L,
-                    drawsDelta = if (outcomeForUser == 0) 1L else 0L,
-                    hasPro = hasActivePremium(),
-                    username = activeDisplayName()
-                )
             }
+        }
+    }
+
+    fun settleOnlineMatchIfNeeded(match: OnlineMatch, onSettled: (OnlineEloOutcome) -> Unit) {
+        val uid = _firebaseUser.value?.uid ?: return
+        if (match.status != "FINISHED" || match.docId.isBlank()) return
+        if (match.resultReason == "CANCELLED" || match.guestUid.isBlank()) return
+        val prefs = preferences.value
+        if (match.docId in prefs.settledOnlineMatchIds) return
+
+        val cp = cloudProfile.value
+        val isWhite = match.whiteUid == uid
+        val currentElo = cp?.rapidRating?.toInt() ?: prefs.guestRapid
+        val opponentElo = (if (isWhite) match.blackElo else match.whiteElo).toInt().coerceIn(100, 4000)
+        val opponentTitle = if (isWhite) match.blackTitle else match.whiteTitle
+        val opponentIsAdmin = if (isWhite) match.blackIsAdmin else match.whiteIsAdmin
+
+        val didWin = match.winnerUid == uid
+        val didDraw = match.winnerUid.isBlank()
+        val didLose = !didWin && !didDraw
+        val score = when {
+            didWin -> 1.0
+            didDraw -> 0.5
+            else -> 0.0
+        }
+
+        val outcome = EloRatingSystem.computeOnlineOutcome(
+            currentElo = currentElo,
+            opponentElo = opponentElo,
+            outcomeScore = score,
+            onlineGamesPlayedBefore = cp?.onlineGamesPlayed?.toInt() ?: prefs.guestOnlineGames,
+            currentTitle = cp?.rankTitle ?: "",
+            imWinsBefore = cp?.imWinsCount?.toInt() ?: 0,
+            cmWinsBefore = cp?.cmWinsCount?.toInt() ?: 0,
+            hasBeatenAdminBefore = cp?.hasBeatenAdmin ?: false,
+            opponentTitle = opponentTitle,
+            opponentIsAdmin = opponentIsAdmin
+        )
+
+        val prevStreak = cp?.currentWinStreak?.toInt() ?: prefs.guestWinStreak
+        val newStreak = if (didWin) prevStreak + 1 else 0
+        val newBest = maxOf(cp?.bestWinStreak?.toInt() ?: prefs.guestBestWinStreak, newStreak)
+        val newPeak = maxOf(cp?.peakRapid?.toInt() ?: prefs.guestPeakRapid, outcome.newElo)
+
+        viewModelScope.launch {
+            prefsRepo.markOnlineMatchSettled(
+                matchId = match.docId,
+                newElo = outcome.newElo,
+                delta = outcome.delta,
+                onlineGames = outcome.newOnlineGamesPlayed,
+                winStreak = newStreak,
+                bestStreak = newBest
+            )
+            firestoreRepo.recordOnlineMatchOutcome(
+                outcome = outcome,
+                didWin = didWin,
+                didDraw = didDraw,
+                didLose = didLose,
+                newWinStreak = newStreak,
+                newBestStreak = newBest,
+                peakRapid = newPeak,
+                hasPro = hasPersonalPremium() || isGlobalTrialActive(),
+                username = activeDisplayName()
+            )
+            onSettled(outcome)
         }
     }
 
@@ -443,7 +569,7 @@ class LarpChessViewModel @JvmOverloads constructor(
                     winsDelta = 0L,
                     lossesDelta = 0L,
                     drawsDelta = 0L,
-                    hasPro = hasActivePremium(),
+                    hasPro = hasPersonalPremium() || isGlobalTrialActive(),
                     username = activeDisplayName()
                 )
             }

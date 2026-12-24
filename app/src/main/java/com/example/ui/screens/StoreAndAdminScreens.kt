@@ -40,6 +40,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -62,10 +64,12 @@ import androidx.compose.ui.unit.sp
 import com.example.data.AppPreferences
 import com.example.data.BoardTheme
 import com.example.data.FirestoreRepository
+import com.example.data.GlobalTrialConfig
 import com.example.data.PieceStyle
 import com.example.data.PremiumCode
 import com.example.data.UserProfile
 import com.example.ui.LarpStrings
+import com.example.ui.components.GlobalTrialBanner
 import com.example.ui.theme.BlunderRed
 import com.example.ui.theme.BrilliantTeal
 import com.example.ui.theme.ChampGold
@@ -81,6 +85,7 @@ fun StoreScreen(
     strings: LarpStrings,
     prefs: AppPreferences,
     cloudProfile: UserProfile?,
+    globalTrial: GlobalTrialConfig? = null,
     isSignedIn: Boolean,
     isAdmin: Boolean,
     repo: FirestoreRepository,
@@ -94,7 +99,9 @@ fun StoreScreen(
     BackHandler(onBack = onBack)
     val accent = MaterialTheme.colorScheme.primary
     val scope = rememberCoroutineScope()
-    val hasPro = cloudProfile?.hasActivePremium() == true
+    val hasPersonalPro = cloudProfile?.hasActivePremium() == true
+    val trialActive = globalTrial?.isActive() == true
+    val hasPro = hasPersonalPro || trialActive
     val dateFmt = remember { SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()) }
 
     var codeInput by remember { mutableStateOf("") }
@@ -117,6 +124,16 @@ fun StoreScreen(
                         Text("Admin")
                     }
                 }
+            }
+        }
+
+        if (globalTrial != null && globalTrial.isActive()) {
+            item {
+                GlobalTrialBanner(
+                    trial = globalTrial,
+                    isVi = strings.isVi,
+                    onClick = {}
+                )
             }
         }
 
@@ -314,6 +331,7 @@ fun AdminConsoleScreen(
     isAdmin: Boolean,
     isCloudAdmin: Boolean = isAdmin,
     isLocalAdminUnlocked: Boolean = false,
+    globalTrial: GlobalTrialConfig? = null,
     codes: List<PremiumCode>,
     repo: FirestoreRepository,
     onRequireGoogleSignIn: () -> Unit = {},
@@ -331,6 +349,13 @@ fun AdminConsoleScreen(
     var maxUsesInput by remember { mutableStateOf("1") }
     var noteInput by remember { mutableStateOf("") }
     var creating by remember { mutableStateOf(false) }
+
+    var trialAmountInput by remember { mutableStateOf("7") }
+    var trialUnit by remember { mutableStateOf("d") } // "m" = minutes, "h" = hours, "d" = days, "inf" = until turned off
+    var trialLabelInput by remember { mutableStateOf("") }
+    var updatingTrial by remember { mutableStateOf(false) }
+    val dateFmt = remember { SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()) }
+    val dateTimeFmt = remember { SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().testTag("admin_console_screen"),
@@ -393,6 +418,193 @@ fun AdminConsoleScreen(
                             modifier = Modifier.fillMaxWidth().height(48.dp)
                         ) {
                             Text(strings.signInWithGoogle, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        }
+
+        // Global Free Trial Premium Tool (Admin opens Premium for any time or until turned off)
+        item {
+            val isTrialActive = globalTrial?.isActive() == true
+            val applyStartTrial: () -> Unit = {
+                val isInf = trialUnit == "inf"
+                val amount = trialAmountInput.toLongOrNull()?.coerceAtLeast(1L) ?: 1L
+                val minutes = when (trialUnit) {
+                    "m" -> amount.coerceAtMost(3650L * 1440L)
+                    "h" -> (amount * 60L).coerceAtMost(3650L * 1440L)
+                    "d" -> (amount * 1440L).coerceAtMost(3650L * 1440L)
+                    else -> 0L
+                }
+                updatingTrial = true
+                scope.launch {
+                    val res = repo.setGlobalTrialMinutes(minutes, trialLabelInput, indefinite = isInf)
+                    updatingTrial = false
+                    res.onSuccess { cfg ->
+                        onShowMessage(
+                            if (strings.isVi) "Đã mở Premium miễn phí: ${cfg.remainingLabel(true)}"
+                            else "Free Premium enabled: ${cfg.remainingLabel(false)}"
+                        )
+                    }.onFailure {
+                        onShowMessage(it.localizedMessage ?: "Failed to start trial (Google Admin required)")
+                    }
+                }
+            }
+            val applyStopTrial: () -> Unit = {
+                updatingTrial = true
+                scope.launch {
+                    val res = repo.stopGlobalTrial()
+                    updatingTrial = false
+                    res.onSuccess {
+                        onShowMessage(if (strings.isVi) "Đã tắt Premium miễn phí ngay lập tức." else "Free Premium turned off immediately.")
+                    }.onFailure {
+                        onShowMessage(it.localizedMessage ?: "Failed to stop trial")
+                    }
+                }
+            }
+
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, if (isTrialActive) BrilliantTeal else ChampGold.copy(alpha = 0.5f)),
+                modifier = Modifier.fillMaxWidth().testTag("admin_trial_card")
+            ) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Rounded.WorkspacePremium, contentDescription = null, tint = if (isTrialActive) BrilliantTeal else ChampGold)
+                        Text(
+                            text = if (strings.isVi) "Mở Free Trial Premium toàn app" else "Global Free Trial Premium",
+                            style = MaterialTheme.typography.titleLarge,
+                            color = if (isTrialActive) BrilliantTeal else ChampGold,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Switch(
+                            checked = isTrialActive,
+                            onCheckedChange = { wantOn ->
+                                if (wantOn) applyStartTrial() else applyStopTrial()
+                            },
+                            enabled = !updatingTrial && isCloudAdmin,
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = Color(0xFF041C19),
+                                checkedTrackColor = BrilliantTeal
+                            ),
+                            modifier = Modifier.testTag("admin_trial_master_switch")
+                        )
+                    }
+                    if (isTrialActive && globalTrial != null) {
+                        val untilText = if (globalTrial.isIndefinite()) {
+                            if (strings.isVi) "Cho đến khi bạn tắt" else "Until you turn it off"
+                        } else {
+                            dateTimeFmt.format(Date(globalTrial.trialUntilMillis))
+                        }
+                        Surface(shape = RoundedCornerShape(10.dp), color = BrilliantTeal.copy(alpha = 0.16f)) {
+                            Text(
+                                text = if (strings.isVi) {
+                                    "✓ Đang mở: ${globalTrial.remainingLabel(true)} ($untilText)"
+                                } else {
+                                    "✓ Active: ${globalTrial.remainingLabel(false)} ($untilText)"
+                                },
+                                color = BrilliantTeal,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            )
+                        }
+                    } else {
+                        Text(
+                            text = if (strings.isVi) {
+                                "Mở khóa Style Packs, Âm thanh tùy chỉnh & Pro cho mọi người dùng — tắt bất cứ lúc nào."
+                            } else {
+                                "Unlock Style Packs, Custom Sounds & Pro for everyone for any duration — turn off anytime."
+                            },
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    // Quick time presets
+                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.fillMaxWidth()) {
+                        listOf(
+                            Triple("30m", "30", "m"),
+                            Triple("1h", "1", "h"),
+                            Triple("6h", "6", "h"),
+                            Triple("1d", "1", "d"),
+                            Triple("7d", "7", "d"),
+                            Triple("∞", "0", "inf")
+                        ).forEach { (label, amt, unit) ->
+                            val selected = trialUnit == unit && (unit == "inf" || trialAmountInput == amt)
+                            FilterChip(
+                                selected = selected,
+                                onClick = {
+                                    trialUnit = unit
+                                    if (unit != "inf") trialAmountInput = amt
+                                },
+                                label = { Text(label, fontSize = 11.sp, maxLines = 1) },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                    if (trialUnit != "inf") {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            OutlinedTextField(
+                                value = trialAmountInput,
+                                onValueChange = { trialAmountInput = it.filter(Char::isDigit).take(4) },
+                                label = {
+                                    Text(
+                                        when (trialUnit) {
+                                            "m" -> if (strings.isVi) "Phút" else "Minutes"
+                                            "h" -> if (strings.isVi) "Giờ" else "Hours"
+                                            else -> strings.durationDays
+                                        }
+                                    )
+                                },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                singleLine = true,
+                                modifier = Modifier.weight(0.45f).testTag("admin_trial_days_input")
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.weight(0.55f)) {
+                                listOf("m" to "Min", "h" to "Hr", "d" to "Day").forEach { (u, lbl) ->
+                                    FilterChip(
+                                        selected = trialUnit == u,
+                                        onClick = { trialUnit = u },
+                                        label = { Text(lbl, fontSize = 11.sp) },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    OutlinedTextField(
+                        value = trialLabelInput,
+                        onValueChange = { trialLabelInput = it.take(80) },
+                        label = { Text(if (strings.isVi) "Tên sự kiện (tùy chọn)" else "Event label (optional)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        Button(
+                            onClick = applyStartTrial,
+                            enabled = !updatingTrial && isCloudAdmin,
+                            colors = ButtonDefaults.buttonColors(containerColor = ChampGold, contentColor = Color(0xFF1A1405)),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f).height(48.dp).testTag("admin_start_trial_button")
+                        ) {
+                            Text(
+                                text = when {
+                                    isTrialActive -> if (strings.isVi) "Cập nhật thời gian" else "Update Time"
+                                    else -> if (strings.isVi) "Mở Free Premium" else "Open Free Premium"
+                                },
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                        }
+                        if (isTrialActive) {
+                            OutlinedButton(
+                                onClick = applyStopTrial,
+                                enabled = !updatingTrial && isCloudAdmin,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.height(48.dp).testTag("admin_stop_trial_button")
+                            ) {
+                                Text(if (strings.isVi) "Tắt ngay" else "Turn Off", color = BlunderRed, fontWeight = FontWeight.Bold)
+                            }
                         }
                     }
                 }

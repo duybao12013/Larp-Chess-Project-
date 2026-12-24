@@ -77,6 +77,7 @@ fun AnalysisScreen(
     blackName: String,
     strings: LarpStrings,
     prefs: AppPreferences,
+    activeStylePack: LarpStylePack = prefs.activeStylePack,
     feedback: ChessFeedback? = null,
     onSelectCoachId: (String) -> Unit = {},
     onBack: () -> Unit
@@ -198,14 +199,14 @@ fun AnalysisScreen(
 
         val packCustomBadge = evalMove?.let { em ->
             val to = Square.fromAlgebraic(em.uci.substring(2, 4)) ?: return@let null
-            when (prefs.activeStylePack) {
+            when (activeStylePack) {
                 LarpStylePack.WITTY_ALIEN -> to to "!!"
                 LarpStylePack.BOBBY_FISCHER -> to to "??"
                 LarpStylePack.LEVY_ROZMAN -> to to "Tricky?"
                 LarpStylePack.NONE -> null
             }
         }
-        val packCustomColor = when (prefs.activeStylePack) {
+        val packCustomColor = when (activeStylePack) {
             LarpStylePack.WITTY_ALIEN -> BrilliantTeal
             LarpStylePack.BOBBY_FISCHER -> BlunderRed
             LarpStylePack.LEVY_ROZMAN -> Color(0xFF9B5CFF)
@@ -224,13 +225,13 @@ fun AnalysisScreen(
         )
 
         // Coach reaction verdict banner
-        val mood = when (prefs.activeStylePack) {
+        val mood = when (activeStylePack) {
             LarpStylePack.WITTY_ALIEN -> CoachMood.BRILLIANT
             LarpStylePack.BOBBY_FISCHER -> CoachMood.SAD
             LarpStylePack.LEVY_ROZMAN -> CoachMood.TRICKY
             LarpStylePack.NONE -> evalMove?.let { BotCatalog.moodForClassification(it.classification) } ?: CoachMood.NEUTRAL
         }
-        val coachMsg = if (prefs.activeStylePack != LarpStylePack.NONE) {
+        val coachMsg = if (activeStylePack != LarpStylePack.NONE) {
             BotCatalog.coachLineFor(coach, mood, strings.isVi)
         } else if (evalMove != null) {
             val base = BotCatalog.coachLineFor(coach, mood, strings.isVi, evalMove.bestMoveSan)

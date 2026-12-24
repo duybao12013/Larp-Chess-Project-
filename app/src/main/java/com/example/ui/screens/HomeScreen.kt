@@ -64,12 +64,16 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.chess.BotCatalog
 import com.example.chess.ChessContent
+import com.example.chess.EloRatingSystem
 import com.example.data.AppPreferences
+import com.example.data.GlobalTrialConfig
 import com.example.data.UserProfile
 import com.example.ui.LarpStrings
 import com.example.ui.components.AvatarImage
 import com.example.ui.components.CustomOrDefaultLogo
+import com.example.ui.components.GlobalTrialBanner
 import com.example.ui.components.MiniBoardPreview
+import com.example.ui.components.PlayerRankBadges
 import com.example.ui.theme.ChampGold
 import com.example.ui.theme.ElectricBlue
 import com.example.ui.theme.JetBrainsMonoFamily
@@ -82,11 +86,15 @@ fun HomeScreen(
     strings: LarpStrings,
     prefs: AppPreferences,
     cloudProfile: UserProfile?,
+    globalTrial: GlobalTrialConfig? = null,
     isSignedIn: Boolean,
     isAdmin: Boolean,
+    hasPremiumAccess: Boolean = false,
+    isGlobalTrialActive: Boolean = false,
     onPlayNow: () -> Unit,
     onSignInClick: () -> Unit,
     onProfileClick: () -> Unit,
+    onChooseSkillTier: () -> Unit = {},
     onOpenPuzzles: () -> Unit,
     onOpenAnalysis: () -> Unit,
     onOpenLessons: () -> Unit,
@@ -103,6 +111,11 @@ fun HomeScreen(
     val puzzleRating = cloudProfile?.puzzleRating?.toInt() ?: prefs.guestPuzzleRating
     val displayName = cloudProfile?.username?.takeIf { it.isNotBlank() } ?: prefs.guestUsername
     val hasPro = cloudProfile?.hasActivePremium() == true
+    val rankTitle = cloudProfile?.rankTitle ?: ""
+    val hasBeatenAdmin = cloudProfile?.hasBeatenAdmin ?: false
+    val onlineGames = cloudProfile?.onlineGamesPlayed?.toInt() ?: prefs.guestOnlineGames
+    val peakRapid = cloudProfile?.peakRapid?.toInt() ?: prefs.guestPeakRapid
+    val startingTierChosen = cloudProfile?.startingTierChosen ?: prefs.guestSkillTier.isNotBlank()
     val selectedAvatarRes = BotCatalog.findAvatarRes(prefs.selectedAvatarId)
 
     val pagerState = rememberPagerState(pageCount = { 4 })
@@ -187,6 +200,17 @@ fun HomeScreen(
                         tint = MaterialTheme.colorScheme.onBackground
                     )
                 }
+            }
+        }
+
+        // Global Free Trial Banner (when active)
+        if (globalTrial != null && globalTrial.isActive()) {
+            item {
+                GlobalTrialBanner(
+                    trial = globalTrial,
+                    isVi = strings.isVi,
+                    onClick = onOpenStore
+                )
             }
         }
 
@@ -389,7 +413,8 @@ fun HomeScreen(
                             Text(
                                 text = if (isSignedIn) "@$displayName" else strings.guest,
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.onSurface
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1
                             )
                             if (hasPro) {
                                 Surface(shape = RoundedCornerShape(8.dp), color = ChampGold.copy(alpha = 0.2f)) {
@@ -401,23 +426,33 @@ fun HomeScreen(
                                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                     )
                                 }
-                            }
-                            if (isAdmin) {
-                                Surface(shape = RoundedCornerShape(8.dp), color = accent.copy(alpha = 0.2f)) {
+                            } else if (isGlobalTrialActive || hasPremiumAccess) {
+                                Surface(shape = RoundedCornerShape(8.dp), color = ChampGold.copy(alpha = 0.2f)) {
                                     Text(
-                                        text = "ADMIN",
+                                        text = if (isGlobalTrialActive) "TRIAL" else "PRO",
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.ExtraBold,
-                                        color = accent,
+                                        color = ChampGold,
                                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                     )
                                 }
                             }
                         }
+                        Spacer(Modifier.height(2.dp))
+                        PlayerRankBadges(
+                            elo = rapid,
+                            rankTitle = rankTitle,
+                            hasBeatenAdmin = hasBeatenAdmin,
+                            isAdminBadge = isAdmin
+                        )
+                        Spacer(Modifier.height(2.dp))
                         Text(
                             text = if (isSignedIn) {
-                                if (hasPro) "${cloudProfile?.premiumDaysRemaining() ?: 0} ${strings.daysLeft}"
-                                else cloudProfile?.email?.ifBlank { strings.profileSub } ?: strings.profileSub
+                                when {
+                                    hasPro -> "${cloudProfile?.premiumDaysRemaining() ?: 0} ${strings.daysLeft}"
+                                    isGlobalTrialActive -> if (strings.isVi) "Dùng thử miễn phí • ${globalTrial?.remainingLabel(true) ?: ""}" else "Free Trial • ${globalTrial?.remainingLabel(false) ?: ""}"
+                                    else -> cloudProfile?.email?.ifBlank { strings.profileSub } ?: strings.profileSub
+                                }
                             } else strings.guestSubtitle,
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -564,26 +599,80 @@ fun HomeScreen(
 
         // Your Stats Header + 4 Stat Cards
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = strings.yourStats,
-                    style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp, fontWeight = FontWeight.ExtraBold),
-                    color = MaterialTheme.colorScheme.onBackground
-                )
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .clickable(onClick = onOpenStats)
-                        .padding(horizontal = 6.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text(strings.viewProfile, color = accent, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                    Spacer(Modifier.width(4.dp))
-                    Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = null, tint = accent, modifier = Modifier.size(16.dp))
+                    Text(
+                        text = strings.yourStats,
+                        style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp, fontWeight = FontWeight.ExtraBold),
+                        color = MaterialTheme.colorScheme.onBackground
+                    )
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable(onClick = onOpenStats)
+                            .padding(horizontal = 6.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(strings.viewProfile, color = accent, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                        Spacer(Modifier.width(4.dp))
+                        Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = null, tint = accent, modifier = Modifier.size(16.dp))
+                    }
+                }
+                if (isSignedIn || startingTierChosen || onlineGames > 0) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (onlineGames < EloRatingSystem.PLACEMENT_ROUNDS) {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = ElectricBlue.copy(alpha = 0.16f)
+                            ) {
+                                Text(
+                                    text = if (strings.isVi) "Xếp hạng $onlineGames/${EloRatingSystem.PLACEMENT_ROUNDS}"
+                                    else "Placement $onlineGames/${EloRatingSystem.PLACEMENT_ROUNDS}",
+                                    fontFamily = JetBrainsMonoFamily,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = ElectricBlue,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
+                        } else {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = ChampGold.copy(alpha = 0.16f)
+                            ) {
+                                Text(
+                                    text = if (strings.isVi) "Đỉnh $peakRapid Elo" else "Peak $peakRapid Elo",
+                                    fontFamily = JetBrainsMonoFamily,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = ChampGold,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
+                        if (!startingTierChosen && onlineGames == 0) {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = accent.copy(alpha = 0.18f),
+                                modifier = Modifier.clickable(onClick = onChooseSkillTier).testTag("home_choose_level_chip")
+                            ) {
+                                Text(
+                                    text = if (strings.isVi) "Chọn trình độ" else "Set Skill Level",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = accent,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }

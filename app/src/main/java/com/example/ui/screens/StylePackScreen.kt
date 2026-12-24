@@ -27,6 +27,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.GridOn
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -64,6 +65,7 @@ import com.example.ui.ChessFeedback
 import com.example.ui.LarpStrings
 import com.example.ui.SfxType
 import com.example.ui.components.CustomOrDefaultLogo
+import com.example.ui.theme.ChampGold
 
 private data class PackThemeSpec(
     val pack: LarpStylePack,
@@ -188,8 +190,11 @@ fun StylePackScreen(
     pack: LarpStylePack,
     strings: LarpStrings,
     prefs: AppPreferences,
+    hasAccess: Boolean = true,
+    isGlobalTrialActive: Boolean = false,
     feedback: ChessFeedback,
     onTogglePack: (Boolean) -> Unit,
+    onRequirePremium: () -> Unit = {},
     onUpdateMenu: (Int) -> Unit,
     onUpdatePiece: (Int) -> Unit,
     onUpdateBoard: (Int) -> Unit,
@@ -200,7 +205,7 @@ fun StylePackScreen(
 ) {
     BackHandler(onBack = onBack)
     val spec = specFor(pack)
-    val isEnabled = prefs.activeStylePack == pack
+    val isEnabled = hasAccess && prefs.activeStylePack == pack
     val menuIdx = when (pack) {
         LarpStylePack.WITTY_ALIEN -> prefs.wittyMenuStyle
         LarpStylePack.BOBBY_FISCHER -> prefs.fischerMenuStyle
@@ -330,13 +335,22 @@ fun StylePackScreen(
                 }
             }
 
-            // Enable toggle card
+            // Enable toggle card (locked with PRO badge if user has no Premium/Trial access)
             item {
                 Surface(
                     shape = RoundedCornerShape(18.dp),
                     color = spec.cardBg,
-                    border = BorderStroke(1.2.dp, if (isEnabled) spec.accent else spec.accent.copy(alpha = 0.25f)),
-                    modifier = Modifier.fillMaxWidth().clickable { onTogglePack(!isEnabled) }
+                    border = BorderStroke(
+                        1.2.dp,
+                        when {
+                            !hasAccess -> ChampGold.copy(alpha = 0.65f)
+                            isEnabled -> spec.accent
+                            else -> spec.accent.copy(alpha = 0.25f)
+                        }
+                    ),
+                    modifier = Modifier.fillMaxWidth().clickable {
+                        if (hasAccess) onTogglePack(!isEnabled) else onRequirePremium()
+                    }
                 ) {
                     Row(
                         modifier = Modifier.padding(12.dp),
@@ -349,32 +363,68 @@ fun StylePackScreen(
                             modifier = Modifier
                                 .size(48.dp)
                                 .clip(RoundedCornerShape(12.dp))
-                                .border(1.5.dp, spec.accent, RoundedCornerShape(12.dp))
+                                .border(1.5.dp, if (hasAccess) spec.accent else ChampGold, RoundedCornerShape(12.dp))
                         )
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(
+                                    text = if (strings.isVi) "Bật ${spec.titleVi}" else "Enable ${spec.titleEn}",
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 15.sp
+                                )
+                                if (!hasAccess) {
+                                    Surface(shape = RoundedCornerShape(6.dp), color = ChampGold.copy(alpha = 0.22f)) {
+                                        Text(
+                                            "PRO",
+                                            color = ChampGold,
+                                            fontSize = 9.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                } else if (isGlobalTrialActive) {
+                                    Surface(shape = RoundedCornerShape(6.dp), color = spec.accent.copy(alpha = 0.2f)) {
+                                        Text(
+                                            "TRIAL",
+                                            color = spec.accent,
+                                            fontSize = 9.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+                            }
                             Text(
-                                text = if (strings.isVi) "Bật ${spec.titleVi}" else "Enable ${spec.titleEn}",
-                                color = Color.White,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 15.sp
-                            )
-                            Text(
-                                text = if (strings.isVi) "Tự động bật HLV & huy hiệu ${spec.badgeText}" else "Auto-enables coach & ${spec.badgeText} badge",
-                                color = Color.White.copy(alpha = 0.7f),
+                                text = if (!hasAccess) {
+                                    if (strings.isVi) "Xem trước miễn phí • Nhấn để nhập mã Larp Premium" else "Free preview • Tap to unlock with Larp Premium"
+                                } else {
+                                    if (strings.isVi) "Tự động bật HLV & huy hiệu ${spec.badgeText}" else "Auto-enables coach & ${spec.badgeText} badge"
+                                },
+                                color = if (!hasAccess) ChampGold else Color.White.copy(alpha = 0.7f),
                                 fontSize = 12.sp
                             )
                         }
-                        Switch(
-                            checked = isEnabled,
-                            onCheckedChange = onTogglePack,
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = Color.White,
-                                checkedTrackColor = spec.accent,
-                                uncheckedTrackColor = Color.White.copy(alpha = 0.14f)
-                            ),
-                            modifier = Modifier.testTag("pack_enable_switch_${pack.key}")
-                        )
+                        if (!hasAccess) {
+                            Icon(
+                                imageVector = Icons.Rounded.Lock,
+                                contentDescription = "Premium Required",
+                                tint = ChampGold,
+                                modifier = Modifier.padding(horizontal = 8.dp).size(24.dp)
+                            )
+                        } else {
+                            Switch(
+                                checked = isEnabled,
+                                onCheckedChange = onTogglePack,
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = Color.White,
+                                    checkedTrackColor = spec.accent,
+                                    uncheckedTrackColor = Color.White.copy(alpha = 0.14f)
+                                ),
+                                modifier = Modifier.testTag("pack_enable_switch_${pack.key}")
+                            )
+                        }
                     }
                 }
             }

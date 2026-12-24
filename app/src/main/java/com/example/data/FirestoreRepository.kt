@@ -3,6 +3,8 @@ package com.example.data
 import android.content.Context
 import com.example.R
 import com.example.chess.ChessEngine
+import com.example.chess.OnlineEloOutcome
+import com.example.chess.StartingSkillTier
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.DocumentSnapshot
@@ -92,9 +94,9 @@ class FirestoreRepository(private val db: FirebaseFirestore) {
                 "usernameLower" to lower,
                 "displayName" to displayNameHint.take(50).ifBlank { username },
                 "email" to email.take(120),
-                "rapidRating" to 1200L,
-                "blitzRating" to 1000L,
-                "bulletRating" to 900L,
+                "rapidRating" to 700L,
+                "blitzRating" to 700L,
+                "bulletRating" to 700L,
                 "puzzleRating" to 850L,
                 "puzzleStreak" to 0L,
                 "gamesPlayed" to 0L,
@@ -104,6 +106,17 @@ class FirestoreRepository(private val db: FirebaseFirestore) {
                 "premiumUntilMillis" to 0L,
                 "boardTheme" to "classic",
                 "pieceStyle" to "classic",
+                "onlineGamesPlayed" to 0L,
+                "startingTierChosen" to false,
+                "skillTier" to "",
+                "rankTitle" to "",
+                "imWinsCount" to 0L,
+                "cmWinsCount" to 0L,
+                "hasBeatenAdmin" to false,
+                "peakRapid" to 700L,
+                "currentWinStreak" to 0L,
+                "bestWinStreak" to 0L,
+                "lastEloDelta" to 0L,
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp()
             )
@@ -111,15 +124,18 @@ class FirestoreRepository(private val db: FirebaseFirestore) {
                 "userId" to uid,
                 "username" to username,
                 "usernameLower" to lower,
-                "rapidRating" to 1200L,
-                "blitzRating" to 1000L,
-                "bulletRating" to 900L,
+                "rapidRating" to 700L,
+                "blitzRating" to 700L,
+                "bulletRating" to 700L,
                 "puzzleRating" to 850L,
                 "wins" to 0L,
                 "losses" to 0L,
                 "draws" to 0L,
                 "proBadge" to false,
                 "publicVisible" to true,
+                "rankTitle" to "",
+                "hasBeatenAdmin" to false,
+                "isAdminBadge" to isCurrentUserAdmin(),
                 "updatedAt" to FieldValue.serverTimestamp()
             )
             val batch = db.batch()
@@ -197,6 +213,114 @@ class FirestoreRepository(private val db: FirebaseFirestore) {
         }
     }
 
+    suspend fun saveStartingSkillTier(tier: StartingSkillTier, username: String, hasPro: Boolean): Result<Unit> {
+        val uid = try { requireUserId() } catch (e: Exception) { return Result.failure(e) }
+        val elo = tier.startingElo.toLong()
+        val path = "users/$uid"
+        return try {
+            val batch = db.batch()
+            batch.update(
+                db.collection("users").document(uid),
+                mapOf(
+                    "rapidRating" to elo,
+                    "blitzRating" to elo,
+                    "bulletRating" to elo,
+                    "peakRapid" to elo,
+                    "startingTierChosen" to true,
+                    "skillTier" to tier.key,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            )
+            batch.set(
+                db.collection("publicProfiles").document(uid),
+                mapOf(
+                    "userId" to uid,
+                    "username" to username.ifBlank { "Player" }.take(20),
+                    "usernameLower" to username.ifBlank { "player" }.lowercase().take(20),
+                    "rapidRating" to elo,
+                    "blitzRating" to elo,
+                    "bulletRating" to elo,
+                    "proBadge" to hasPro,
+                    "publicVisible" to true,
+                    "isAdminBadge" to isCurrentUserAdmin(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                ),
+                com.google.firebase.firestore.SetOptions.merge()
+            )
+            batch.commit().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun recordOnlineMatchOutcome(
+        outcome: OnlineEloOutcome,
+        didWin: Boolean,
+        didDraw: Boolean,
+        didLose: Boolean,
+        newWinStreak: Int,
+        newBestStreak: Int,
+        peakRapid: Int,
+        hasPro: Boolean,
+        username: String
+    ): Result<Unit> {
+        val uid = try { requireUserId() } catch (e: Exception) { return Result.failure(e) }
+        val path = "users/$uid"
+        return try {
+            val batch = db.batch()
+            batch.update(
+                db.collection("users").document(uid),
+                mapOf(
+                    "rapidRating" to outcome.newElo.toLong().coerceIn(100, 4000),
+                    "onlineGamesPlayed" to outcome.newOnlineGamesPlayed.toLong(),
+                    "rankTitle" to outcome.newRankTitle,
+                    "imWinsCount" to outcome.newImWins.toLong(),
+                    "cmWinsCount" to outcome.newCmWins.toLong(),
+                    "hasBeatenAdmin" to outcome.newHasBeatenAdmin,
+                    "peakRapid" to peakRapid.toLong().coerceIn(100, 4000),
+                    "currentWinStreak" to newWinStreak.toLong().coerceAtLeast(0),
+                    "bestWinStreak" to newBestStreak.toLong().coerceAtLeast(0),
+                    "lastEloDelta" to outcome.delta.toLong().coerceIn(-500, 500),
+                    "gamesPlayed" to FieldValue.increment(1L),
+                    "wins" to FieldValue.increment(if (didWin) 1L else 0L),
+                    "losses" to FieldValue.increment(if (didLose) 1L else 0L),
+                    "draws" to FieldValue.increment(if (didDraw) 1L else 0L),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            )
+            batch.set(
+                db.collection("publicProfiles").document(uid),
+                mapOf(
+                    "userId" to uid,
+                    "username" to username.ifBlank { "Player" }.take(20),
+                    "usernameLower" to username.ifBlank { "player" }.lowercase().take(20),
+                    "rapidRating" to outcome.newElo.toLong().coerceIn(100, 4000),
+                    "wins" to FieldValue.increment(if (didWin) 1L else 0L),
+                    "losses" to FieldValue.increment(if (didLose) 1L else 0L),
+                    "draws" to FieldValue.increment(if (didDraw) 1L else 0L),
+                    "proBadge" to hasPro,
+                    "publicVisible" to true,
+                    "rankTitle" to outcome.newRankTitle,
+                    "hasBeatenAdmin" to outcome.newHasBeatenAdmin,
+                    "isAdminBadge" to isCurrentUserAdmin(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                ),
+                com.google.firebase.firestore.SetOptions.merge()
+            )
+            batch.commit().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
     suspend fun syncGameResultAndRatings(
         rapid: Int,
         blitz: Int,
@@ -243,6 +367,7 @@ class FirestoreRepository(private val db: FirebaseFirestore) {
                     "draws" to FieldValue.increment(drawsDelta),
                     "proBadge" to hasPro,
                     "publicVisible" to true,
+                    "isAdminBadge" to isCurrentUserAdmin(),
                     "updatedAt" to FieldValue.serverTimestamp()
                 ),
                 com.google.firebase.firestore.SetOptions.merge()
@@ -416,7 +541,14 @@ class FirestoreRepository(private val db: FirebaseFirestore) {
         )
     }
 
-    suspend fun createOnlineMatch(username: String, timeControlSec: Int, openLobby: Boolean): Result<OnlineMatch> {
+    suspend fun createOnlineMatch(
+        username: String,
+        timeControlSec: Int,
+        openLobby: Boolean,
+        playerElo: Int = 700,
+        playerTitle: String = "",
+        playerIsAdmin: Boolean = false
+    ): Result<OnlineMatch> {
         val uid = try { requireUserId() } catch (e: Exception) { return Result.failure(e) }
         val docRef = db.collection("onlineMatches").document()
         val joinCode = randomCode(6)
@@ -438,6 +570,9 @@ class FirestoreRepository(private val db: FirebaseFirestore) {
                 "whiteRemainingMs" to ms,
                 "blackRemainingMs" to ms,
                 "openLobby" to openLobby,
+                "whiteElo" to playerElo.toLong().coerceIn(100, 4000),
+                "whiteTitle" to playerTitle.take(20),
+                "whiteIsAdmin" to playerIsAdmin,
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp()
             )
@@ -455,7 +590,10 @@ class FirestoreRepository(private val db: FirebaseFirestore) {
                 timeControlSec = tcSec,
                 whiteRemainingMs = ms,
                 blackRemainingMs = ms,
-                openLobby = openLobby
+                openLobby = openLobby,
+                whiteElo = playerElo.toLong().coerceIn(100, 4000),
+                whiteTitle = playerTitle.take(20),
+                whiteIsAdmin = playerIsAdmin
             )
             Result.success(match)
         } catch (e: CancellationException) {
@@ -466,7 +604,13 @@ class FirestoreRepository(private val db: FirebaseFirestore) {
         }
     }
 
-    suspend fun joinOnlineMatchById(matchId: String, username: String): Result<OnlineMatch> {
+    suspend fun joinOnlineMatchById(
+        matchId: String,
+        username: String,
+        playerElo: Int = 700,
+        playerTitle: String = "",
+        playerIsAdmin: Boolean = false
+    ): Result<OnlineMatch> {
         val uid = try { requireUserId() } catch (e: Exception) { return Result.failure(e) }
         val docRef = db.collection("onlineMatches").document(matchId)
         return try {
@@ -484,6 +628,9 @@ class FirestoreRepository(private val db: FirebaseFirestore) {
                         "guestUid" to uid,
                         "memberUids" to listOf(match.hostUid, uid),
                         "blackName" to username.ifBlank { "Guest" }.take(40),
+                        "blackElo" to playerElo.toLong().coerceIn(100, 4000),
+                        "blackTitle" to playerTitle.take(20),
+                        "blackIsAdmin" to playerIsAdmin,
                         "status" to "ACTIVE",
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
@@ -492,6 +639,9 @@ class FirestoreRepository(private val db: FirebaseFirestore) {
                     guestUid = uid,
                     memberUids = listOf(match.hostUid, uid),
                     blackName = username.ifBlank { "Guest" }.take(40),
+                    blackElo = playerElo.toLong().coerceIn(100, 4000),
+                    blackTitle = playerTitle.take(20),
+                    blackIsAdmin = playerIsAdmin,
                     status = "ACTIVE"
                 )
             }.await()
@@ -504,7 +654,13 @@ class FirestoreRepository(private val db: FirebaseFirestore) {
         }
     }
 
-    suspend fun joinOnlineMatchByCode(rawCode: String, username: String): Result<OnlineMatch> {
+    suspend fun joinOnlineMatchByCode(
+        rawCode: String,
+        username: String,
+        playerElo: Int = 700,
+        playerTitle: String = "",
+        playerIsAdmin: Boolean = false
+    ): Result<OnlineMatch> {
         val code = rawCode.trim().uppercase()
         if (code.length != 6) return Result.failure(IllegalArgumentException("INVALID_CODE"))
         return try {
@@ -516,7 +672,7 @@ class FirestoreRepository(private val db: FirebaseFirestore) {
                 .await()
             val doc = snap.documents.firstOrNull()
                 ?: return Result.failure(IllegalStateException("MATCH_NOT_FOUND"))
-            joinOnlineMatchById(doc.id, username)
+            joinOnlineMatchById(doc.id, username, playerElo, playerTitle, playerIsAdmin)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -620,6 +776,79 @@ class FirestoreRepository(private val db: FirebaseFirestore) {
             Result.failure(e)
         }
     }
+
+    // --- Global Free Trial Premium Window (Admin-controlled) ---
+
+    fun observeGlobalTrial(): Flow<GlobalTrialConfig?> = flow {
+        if (auth.currentUser == null) {
+            emit(null)
+            return@flow
+        }
+        val path = "appConfig/globalTrial"
+        emitAll(
+            db.document(path)
+                .snapshots()
+                .map { snap ->
+                    if (!snap.exists()) null
+                    else snap.toObject(GlobalTrialConfig::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                }
+                .catch { error ->
+                    val fsErr = unwrapFirestoreError(error)
+                    if (fsErr == null && error is CancellationException) throw error
+                    if (auth.currentUser != null) {
+                        handleFirestoreError(fsErr ?: error, OperationType.GET, path)
+                    }
+                    emit(null)
+                }
+        )
+    }
+
+    suspend fun setGlobalTrial(durationDays: Int, label: String): Result<GlobalTrialConfig> =
+        setGlobalTrialMinutes(durationDays.coerceIn(0, 3650).toLong() * 1440L, label, indefinite = false)
+
+    suspend fun setGlobalTrialMinutes(
+        durationMinutes: Long,
+        label: String,
+        indefinite: Boolean = false
+    ): Result<GlobalTrialConfig> {
+        val uid = try { requireUserId() } catch (e: Exception) { return Result.failure(e) }
+        val path = "appConfig/globalTrial"
+        val cleanMinutes = durationMinutes.coerceIn(0L, 3650L * 1440L)
+        val untilMillis = when {
+            indefinite -> 4_102_444_800_000L // Year 2100 UTC (until Admin turns it off)
+            cleanMinutes <= 0L -> 0L
+            else -> System.currentTimeMillis() + cleanMinutes * 60_000L
+        }
+        val storedDays = if (indefinite) 3650L else ((cleanMinutes + 1439L) / 1440L).coerceIn(0L, 3650L)
+        val cleanLabel = label.trim().take(80)
+        return try {
+            val payload = mapOf(
+                "trialUntilMillis" to untilMillis,
+                "durationDays" to storedDays,
+                "label" to cleanLabel,
+                "startedByUid" to uid,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            db.document(path).set(payload).await()
+            Result.success(
+                GlobalTrialConfig(
+                    docId = "globalTrial",
+                    trialUntilMillis = untilMillis,
+                    durationDays = storedDays,
+                    label = cleanLabel,
+                    startedByUid = uid
+                )
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun stopGlobalTrial(): Result<GlobalTrialConfig> =
+        setGlobalTrialMinutes(0L, "", indefinite = false)
 
     // --- Admin Premium Codes (Key + Days, ZERO real money) ---
 

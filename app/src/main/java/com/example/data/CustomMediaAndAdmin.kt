@@ -2,12 +2,10 @@ package com.example.data
 
 import android.content.Context
 import android.net.Uri
-import android.util.Base64
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.security.MessageDigest
-import java.security.SecureRandom
 
 object CustomMediaStorage {
     private const val MAX_AUDIO_BYTES = 12L * 1024L * 1024L // 12 MB safety cap
@@ -70,38 +68,39 @@ object CustomMediaStorage {
 }
 
 object LocalAdminAuth {
-    private const val ITERATIONS = 12000
+    private const val PLACEHOLDER_USER = "YOUR_SECRET_ADMIN_USERNAME"
+    private const val PLACEHOLDER_PASS = "YOUR_SECRET_ADMIN_PASSWORD"
 
-    fun createSaltBase64(): String {
-        val bytes = ByteArray(16)
-        SecureRandom().nextBytes(bytes)
-        return Base64.encodeToString(bytes, Base64.NO_WRAP)
+    fun areSecretsConfigured(secretUsername: String, secretPassword: String): Boolean {
+        val u = secretUsername.trim()
+        val p = secretPassword
+        return u.isNotBlank() &&
+            p.isNotBlank() &&
+            !u.equals(PLACEHOLDER_USER, ignoreCase = true) &&
+            !p.equals(PLACEHOLDER_PASS, ignoreCase = true)
     }
 
-    fun hashPassword(password: String, saltBase64: String): String {
-        val salt = Base64.decode(saltBase64, Base64.NO_WRAP)
-        val md = MessageDigest.getInstance("SHA-256")
-        var digest = md.digest(salt + password.toByteArray(Charsets.UTF_8))
-        repeat(ITERATIONS) {
-            md.reset()
-            md.update(salt)
-            digest = md.digest(digest)
-        }
-        return Base64.encodeToString(digest, Base64.NO_WRAP)
-    }
-
-    fun verify(
+    /**
+     * Constant-time SHA-256 verification against AI Studio Secrets injected via BuildConfig.
+     * Rejects blank or unconfigured placeholder values so nobody can bypass the secret gate.
+     */
+    fun verifyAgainstSecrets(
         usernameInput: String,
         passwordInput: String,
-        storedUsername: String,
-        storedSalt: String,
-        storedHash: String
+        secretUsername: String,
+        secretPassword: String
     ): Boolean {
-        if (storedUsername.isBlank() || storedSalt.isBlank() || storedHash.isBlank()) return false
-        val userMatch = usernameInput.trim().equals(storedUsername.trim(), ignoreCase = true)
-        val computed = hashPassword(passwordInput, storedSalt)
-        val expectedBytes = Base64.decode(storedHash, Base64.NO_WRAP)
-        val actualBytes = Base64.decode(computed, Base64.NO_WRAP)
-        return userMatch && MessageDigest.isEqual(expectedBytes, actualBytes)
+        if (!areSecretsConfigured(secretUsername, secretPassword)) return false
+        val md = MessageDigest.getInstance("SHA-256")
+        val inputUserDigest = md.digest(usernameInput.trim().toByteArray(Charsets.UTF_8))
+        md.reset()
+        val secretUserDigest = md.digest(secretUsername.trim().toByteArray(Charsets.UTF_8))
+        md.reset()
+        val inputPassDigest = md.digest(passwordInput.toByteArray(Charsets.UTF_8))
+        md.reset()
+        val secretPassDigest = md.digest(secretPassword.toByteArray(Charsets.UTF_8))
+        val userMatch = MessageDigest.isEqual(inputUserDigest, secretUserDigest)
+        val passMatch = MessageDigest.isEqual(inputPassDigest, secretPassDigest)
+        return userMatch && passMatch
     }
 }

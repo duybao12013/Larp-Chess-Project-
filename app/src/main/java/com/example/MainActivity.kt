@@ -60,6 +60,7 @@ import com.example.data.WallpaperTheme
 import com.example.data.signOutGoogle
 import com.example.ui.AppRoute
 import com.example.ui.LarpChessViewModel
+import com.example.ui.components.SkillTierPickerDialog
 import com.example.ui.screens.AdminConsoleScreen
 import com.example.ui.screens.AnalysisScreen
 import com.example.ui.screens.AuthBottomSheet
@@ -106,6 +107,8 @@ fun LarpChessApp(vm: LarpChessViewModel = viewModel()) {
     val adminCodes by vm.adminCodes.collectAsStateWithLifecycle()
     val showAuthSheet by vm.showAuthSheet.collectAsStateWithLifecycle()
     val showUsernameDialog by vm.showUsernameDialog.collectAsStateWithLifecycle()
+    val showSkillTierDialog by vm.showSkillTierDialog.collectAsStateWithLifecycle()
+    val globalTrial by vm.globalTrial.collectAsStateWithLifecycle()
     val localAdminUnlocked by vm.localAdminUnlocked.collectAsStateWithLifecycle()
 
     val strings = remember(prefs.language) { stringsFor(prefs.language) }
@@ -133,6 +136,12 @@ fun LarpChessApp(vm: LarpChessViewModel = viewModel()) {
     val isSignedIn = firebaseUser != null
     val isCloudAdmin = vm.isCloudAdmin()
     val isAdmin = isCloudAdmin || localAdminUnlocked
+    val hasPersonalPro = cloudProfile?.hasActivePremium() == true
+    val trialActive = globalTrial?.isActive() == true
+    val hasPremiumAccess = hasPersonalPro || trialActive || isAdmin
+    val effectivePack = prefs.effectiveStylePack(hasPremiumAccess)
+    val myElo = cloudProfile?.rapidRating?.toInt() ?: prefs.guestRapid
+    val myTitle = cloudProfile?.rankTitle ?: ""
 
     LarpChessTheme(darkTheme = prefs.darkMode, accent = prefs.accentPalette) {
         val accent = MaterialTheme.colorScheme.primary
@@ -253,11 +262,15 @@ fun LarpChessApp(vm: LarpChessViewModel = viewModel()) {
                             strings = strings,
                             prefs = prefs,
                             cloudProfile = cloudProfile,
+                            globalTrial = globalTrial,
                             isSignedIn = isSignedIn,
                             isAdmin = isAdmin,
+                            hasPremiumAccess = hasPremiumAccess,
+                            isGlobalTrialActive = !hasPersonalPro && trialActive,
                             onPlayNow = { route = AppRoute.PlayHub },
                             onSignInClick = { vm.openAuthSheet() },
                             onProfileClick = { vm.openUsernameDialog() },
+                            onChooseSkillTier = { vm.openSkillTierDialog() },
                             onOpenPuzzles = { route = AppRoute.Puzzles(0) },
                             onOpenAnalysis = {
                                 val latest = localGames.firstOrNull()
@@ -294,19 +307,38 @@ fun LarpChessApp(vm: LarpChessViewModel = viewModel()) {
                             },
                             onCreateOnlineMatch = { tc, cb ->
                                 scope.launch {
-                                    val res = vm.firestoreRepo.createOnlineMatch(vm.activeDisplayName(), tc, true)
+                                    val res = vm.firestoreRepo.createOnlineMatch(
+                                        username = vm.activeDisplayName(),
+                                        timeControlSec = tc,
+                                        openLobby = true,
+                                        playerElo = myElo,
+                                        playerTitle = myTitle,
+                                        playerIsAdmin = isAdmin
+                                    )
                                     cb(res)
                                 }
                             },
                             onJoinMatchByCode = { code, cb ->
                                 scope.launch {
-                                    val res = vm.firestoreRepo.joinOnlineMatchByCode(code, vm.activeDisplayName())
+                                    val res = vm.firestoreRepo.joinOnlineMatchByCode(
+                                        rawCode = code,
+                                        username = vm.activeDisplayName(),
+                                        playerElo = myElo,
+                                        playerTitle = myTitle,
+                                        playerIsAdmin = isAdmin
+                                    )
                                     cb(res)
                                 }
                             },
                             onJoinMatchById = { id, cb ->
                                 scope.launch {
-                                    val res = vm.firestoreRepo.joinOnlineMatchById(id, vm.activeDisplayName())
+                                    val res = vm.firestoreRepo.joinOnlineMatchById(
+                                        matchId = id,
+                                        username = vm.activeDisplayName(),
+                                        playerElo = myElo,
+                                        playerTitle = myTitle,
+                                        playerIsAdmin = isAdmin
+                                    )
                                     cb(res)
                                 }
                             },
@@ -320,6 +352,7 @@ fun LarpChessApp(vm: LarpChessViewModel = viewModel()) {
                             prefs = prefs,
                             cloudProfile = cloudProfile,
                             localGames = localGames,
+                            onChooseSkillTier = vm::openSkillTierDialog,
                             onAnalyzeGame = { moves, w, b -> route = AppRoute.Analysis(moves, w, b) }
                         )
 
@@ -336,6 +369,8 @@ fun LarpChessApp(vm: LarpChessViewModel = viewModel()) {
                             cloudProfile = cloudProfile,
                             isSignedIn = isSignedIn,
                             isAdmin = isAdmin,
+                            hasPremiumAccess = hasPremiumAccess,
+                            isGlobalTrialActive = !hasPersonalPro && trialActive,
                             onBack = { route = AppRoute.Home },
                             onSignIn = { vm.openAuthSheet() },
                             onSignOut = {
@@ -371,8 +406,7 @@ fun LarpChessApp(vm: LarpChessViewModel = viewModel()) {
                             onClearWinSound = vm::clearCustomWinSound,
                             onImportCustomIcon = vm::importCustomIcon,
                             onClearCustomIcon = vm::clearCustomIcon,
-                            onSetupLocalAdmin = vm::setupLocalAdmin,
-                            onUnlockLocalAdmin = vm::unlockLocalAdmin,
+                            onUnlockSecretAdmin = vm::unlockSecretAdmin,
                             onLockLocalAdmin = vm::lockLocalAdmin,
                             feedback = vm.feedback
                         )
@@ -388,6 +422,8 @@ fun LarpChessApp(vm: LarpChessViewModel = viewModel()) {
                             playerIsWhite = r.playerIsWhite,
                             timeControlKey = r.timeControlKey,
                             feedback = vm.feedback,
+                            activeStylePack = effectivePack,
+                            allowCustomSounds = hasPremiumAccess,
                             onSelectCoachId = vm::setSelectedCoachId,
                             onSetCoachEnabled = vm::setCoachEnabled,
                             onBack = { route = AppRoute.PlayHub },
@@ -408,8 +444,11 @@ fun LarpChessApp(vm: LarpChessViewModel = viewModel()) {
                             currentUid = firebaseUser?.uid ?: "",
                             strings = strings,
                             prefs = prefs,
+                            activeStylePack = effectivePack,
+                            allowCustomSounds = hasPremiumAccess,
                             repo = vm.firestoreRepo,
                             feedback = vm.feedback,
+                            onMatchFinished = vm::settleOnlineMatchIfNeeded,
                             onBack = { route = AppRoute.PlayHub },
                             onShowMessage = vm::postMessage
                         )
@@ -439,6 +478,7 @@ fun LarpChessApp(vm: LarpChessViewModel = viewModel()) {
                             blackName = r.blackName,
                             strings = strings,
                             prefs = prefs,
+                            activeStylePack = effectivePack,
                             feedback = vm.feedback,
                             onSelectCoachId = vm::setSelectedCoachId,
                             onBack = { route = AppRoute.Home }
@@ -448,6 +488,7 @@ fun LarpChessApp(vm: LarpChessViewModel = viewModel()) {
                             strings = strings,
                             prefs = prefs,
                             cloudProfile = cloudProfile,
+                            globalTrial = globalTrial,
                             isSignedIn = isSignedIn,
                             isAdmin = isAdmin,
                             repo = vm.firestoreRepo,
@@ -464,6 +505,7 @@ fun LarpChessApp(vm: LarpChessViewModel = viewModel()) {
                             isAdmin = isAdmin,
                             isCloudAdmin = isCloudAdmin,
                             isLocalAdminUnlocked = localAdminUnlocked,
+                            globalTrial = globalTrial,
                             codes = adminCodes,
                             repo = vm.firestoreRepo,
                             onRequireGoogleSignIn = { vm.openAuthSheet() },
@@ -479,10 +521,13 @@ fun LarpChessApp(vm: LarpChessViewModel = viewModel()) {
                             pack = r.pack,
                             strings = strings,
                             prefs = prefs,
+                            hasAccess = hasPremiumAccess,
+                            isGlobalTrialActive = !hasPersonalPro && trialActive,
                             feedback = vm.feedback,
                             onTogglePack = { enable ->
                                 vm.setActiveStylePack(if (enable) r.pack else com.example.data.LarpStylePack.NONE)
                             },
+                            onRequirePremium = { route = AppRoute.Store },
                             onUpdateMenu = { vm.updatePackOption(r.pack, menu = it) },
                             onUpdatePiece = { vm.updatePackOption(r.pack, piece = it) },
                             onUpdateBoard = { vm.updatePackOption(r.pack, board = it) },
@@ -516,6 +561,14 @@ fun LarpChessApp(vm: LarpChessViewModel = viewModel()) {
                         vm.updateUsername(desired, onSuccess = {}, onError = onErr)
                     },
                     onDismiss = { vm.dismissUsernameDialog() }
+                )
+            }
+
+            if (showSkillTierDialog) {
+                SkillTierPickerDialog(
+                    isVi = strings.isVi,
+                    onSelect = vm::selectStartingSkillTier,
+                    onDismiss = vm::dismissSkillTierDialog
                 )
             }
         }

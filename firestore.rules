@@ -54,6 +54,17 @@ service cloud.firestore {
              (!('lastRedeemedCodeId' in data) || (data.lastRedeemedCodeId is string && data.lastRedeemedCodeId.size() <= 40)) &&
              (!('boardTheme' in data) || (data.boardTheme is string && data.boardTheme.size() <= 30)) &&
              (!('pieceStyle' in data) || (data.pieceStyle is string && data.pieceStyle.size() <= 30)) &&
+             (!('onlineGamesPlayed' in data) || (data.onlineGamesPlayed is int && data.onlineGamesPlayed >= 0 && data.onlineGamesPlayed <= 1000000)) &&
+             (!('startingTierChosen' in data) || data.startingTierChosen is bool) &&
+             (!('skillTier' in data) || (data.skillTier is string && data.skillTier.size() <= 20)) &&
+             (!('rankTitle' in data) || (data.rankTitle is string && data.rankTitle.size() <= 20)) &&
+             (!('imWinsCount' in data) || (data.imWinsCount is int && data.imWinsCount >= 0 && data.imWinsCount <= 100000)) &&
+             (!('cmWinsCount' in data) || (data.cmWinsCount is int && data.cmWinsCount >= 0 && data.cmWinsCount <= 100000)) &&
+             (!('hasBeatenAdmin' in data) || data.hasBeatenAdmin is bool) &&
+             (!('peakRapid' in data) || (data.peakRapid is int && data.peakRapid >= 100 && data.peakRapid <= 4000)) &&
+             (!('currentWinStreak' in data) || (data.currentWinStreak is int && data.currentWinStreak >= 0 && data.currentWinStreak <= 100000)) &&
+             (!('bestWinStreak' in data) || (data.bestWinStreak is int && data.bestWinStreak >= 0 && data.bestWinStreak <= 100000)) &&
+             (!('lastEloDelta' in data) || (data.lastEloDelta is int && data.lastEloDelta >= -500 && data.lastEloDelta <= 500)) &&
              isValidTimestamp(data.createdAt) &&
              isValidTimestamp(data.updatedAt);
     }
@@ -71,6 +82,9 @@ service cloud.firestore {
              (!('draws' in data) || (data.draws is int && data.draws >= 0 && data.draws <= 1000000)) &&
              data.proBadge is bool &&
              data.publicVisible is bool &&
+             (!('rankTitle' in data) || (data.rankTitle is string && data.rankTitle.size() <= 20)) &&
+             (!('hasBeatenAdmin' in data) || data.hasBeatenAdmin is bool) &&
+             (!('isAdminBadge' in data) || data.isAdminBadge is bool) &&
              isValidTimestamp(data.updatedAt);
     }
 
@@ -116,8 +130,22 @@ service cloud.firestore {
              (!('winnerUid' in data) || (data.winnerUid is string && data.winnerUid.size() <= 128)) &&
              (!('resultReason' in data) || (data.resultReason is string && data.resultReason.size() <= 40)) &&
              (!('drawOfferBy' in data) || (data.drawOfferBy is string && data.drawOfferBy.size() <= 128)) &&
+             (!('whiteElo' in data) || (data.whiteElo is int && data.whiteElo >= 100 && data.whiteElo <= 4000)) &&
+             (!('blackElo' in data) || (data.blackElo is int && data.blackElo >= 100 && data.blackElo <= 4000)) &&
+             (!('whiteTitle' in data) || (data.whiteTitle is string && data.whiteTitle.size() <= 20)) &&
+             (!('blackTitle' in data) || (data.blackTitle is string && data.blackTitle.size() <= 20)) &&
+             (!('whiteIsAdmin' in data) || data.whiteIsAdmin is bool) &&
+             (!('blackIsAdmin' in data) || data.blackIsAdmin is bool) &&
              data.openLobby is bool &&
              isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidGlobalTrial(data) {
+      return data.trialUntilMillis is int && data.trialUntilMillis >= 0 && data.trialUntilMillis <= 9999999999999 &&
+             (!('label' in data) || (data.label is string && data.label.size() <= 80)) &&
+             (!('durationDays' in data) || (data.durationDays is int && data.durationDays >= 0 && data.durationDays <= 3650)) &&
+             data.startedByUid is string && data.startedByUid.size() <= 128 &&
              isValidTimestamp(data.updatedAt);
     }
 
@@ -174,7 +202,7 @@ service cloud.firestore {
                        incoming().userId == request.auth.uid &&
                        incoming().premiumUntilMillis == 0 &&
                        incoming().keys().hasAll(['userId', 'username', 'usernameLower', 'displayName', 'rapidRating', 'blitzRating', 'bulletRating', 'puzzleRating', 'premiumUntilMillis', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['userId', 'username', 'usernameLower', 'displayName', 'email', 'rapidRating', 'blitzRating', 'bulletRating', 'puzzleRating', 'puzzleStreak', 'gamesPlayed', 'wins', 'losses', 'draws', 'premiumUntilMillis', 'lastRedeemedCodeId', 'boardTheme', 'pieceStyle', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'username', 'usernameLower', 'displayName', 'email', 'rapidRating', 'blitzRating', 'bulletRating', 'puzzleRating', 'puzzleStreak', 'gamesPlayed', 'wins', 'losses', 'draws', 'premiumUntilMillis', 'lastRedeemedCodeId', 'boardTheme', 'pieceStyle', 'onlineGamesPlayed', 'startingTierChosen', 'skillTier', 'rankTitle', 'imWinsCount', 'cmWinsCount', 'hasBeatenAdmin', 'peakRapid', 'currentWinStreak', 'bestWinStreak', 'lastEloDelta', 'createdAt', 'updatedAt']) &&
                        isValidUserProfile(incoming());
 
       allow update: if isSignedIn() &&
@@ -185,7 +213,7 @@ service cloud.firestore {
                          isAdmin() ||
                          (request.auth.uid == userId &&
                           incoming().premiumUntilMillis == existing().premiumUntilMillis &&
-                          incoming().diff(existing()).affectedKeys().hasOnly(['username', 'usernameLower', 'displayName', 'rapidRating', 'blitzRating', 'bulletRating', 'puzzleRating', 'puzzleStreak', 'gamesPlayed', 'wins', 'losses', 'draws', 'boardTheme', 'pieceStyle', 'updatedAt'])) ||
+                          incoming().diff(existing()).affectedKeys().hasOnly(['username', 'usernameLower', 'displayName', 'rapidRating', 'blitzRating', 'bulletRating', 'puzzleRating', 'puzzleStreak', 'gamesPlayed', 'wins', 'losses', 'draws', 'boardTheme', 'pieceStyle', 'onlineGamesPlayed', 'startingTierChosen', 'skillTier', 'rankTitle', 'imWinsCount', 'cmWinsCount', 'hasBeatenAdmin', 'peakRapid', 'currentWinStreak', 'bestWinStreak', 'lastEloDelta', 'updatedAt'])) ||
                          (request.auth.uid == userId && isValidRedemptionProfileUpdate(userId))
                        );
 
@@ -212,7 +240,7 @@ service cloud.firestore {
       allow create: if isSignedIn() && isValidId(userId) && request.auth.uid == userId &&
                        incoming().userId == request.auth.uid &&
                        incoming().keys().hasAll(['userId', 'username', 'usernameLower', 'rapidRating', 'blitzRating', 'bulletRating', 'puzzleRating', 'proBadge', 'publicVisible', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['userId', 'username', 'usernameLower', 'rapidRating', 'blitzRating', 'bulletRating', 'puzzleRating', 'wins', 'losses', 'draws', 'proBadge', 'publicVisible', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'username', 'usernameLower', 'rapidRating', 'blitzRating', 'bulletRating', 'puzzleRating', 'wins', 'losses', 'draws', 'proBadge', 'publicVisible', 'rankTitle', 'hasBeatenAdmin', 'isAdminBadge', 'updatedAt']) &&
                        isValidPublicProfile(incoming());
 
       allow update: if isSignedIn() && isValidId(userId) &&
@@ -220,7 +248,7 @@ service cloud.firestore {
                        incoming().userId == existing().userId && (
                          isAdmin() ||
                          (request.auth.uid == userId &&
-                          incoming().diff(existing()).affectedKeys().hasOnly(['username', 'usernameLower', 'rapidRating', 'blitzRating', 'bulletRating', 'puzzleRating', 'wins', 'losses', 'draws', 'proBadge', 'publicVisible', 'updatedAt']))
+                          incoming().diff(existing()).affectedKeys().hasOnly(['username', 'usernameLower', 'rapidRating', 'blitzRating', 'bulletRating', 'puzzleRating', 'wins', 'losses', 'draws', 'proBadge', 'publicVisible', 'rankTitle', 'hasBeatenAdmin', 'isAdminBadge', 'updatedAt']))
                        );
 
       allow delete: if isAdmin();
@@ -262,7 +290,7 @@ service cloud.firestore {
                        incoming().whiteUid == request.auth.uid &&
                        incoming().turn == 'WHITE' &&
                        incoming().keys().hasAll(['joinCode', 'status', 'hostUid', 'memberUids', 'whiteUid', 'whiteName', 'turn', 'fen', 'timeControlSec', 'whiteRemainingMs', 'blackRemainingMs', 'openLobby', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['joinCode', 'status', 'hostUid', 'guestUid', 'memberUids', 'whiteUid', 'whiteName', 'blackName', 'turn', 'fen', 'movesUci', 'lastMoveUci', 'timeControlSec', 'whiteRemainingMs', 'blackRemainingMs', 'winnerUid', 'resultReason', 'drawOfferBy', 'openLobby', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['joinCode', 'status', 'hostUid', 'guestUid', 'memberUids', 'whiteUid', 'whiteName', 'blackName', 'turn', 'fen', 'movesUci', 'lastMoveUci', 'timeControlSec', 'whiteRemainingMs', 'blackRemainingMs', 'winnerUid', 'resultReason', 'drawOfferBy', 'openLobby', 'whiteElo', 'blackElo', 'whiteTitle', 'blackTitle', 'whiteIsAdmin', 'blackIsAdmin', 'createdAt', 'updatedAt']) &&
                        isValidOnlineMatch(incoming());
 
       allow update: if isSignedIn() && isValidId(matchId) && isValidOnlineMatch(incoming()) &&
@@ -278,7 +306,7 @@ service cloud.firestore {
                           incoming().memberUids.size() == 2 &&
                           existing().hostUid in incoming().memberUids &&
                           request.auth.uid in incoming().memberUids &&
-                          incoming().diff(existing()).affectedKeys().hasOnly(['guestUid', 'memberUids', 'blackName', 'status', 'updatedAt'])) ||
+                          incoming().diff(existing()).affectedKeys().hasOnly(['guestUid', 'memberUids', 'blackName', 'blackElo', 'blackTitle', 'blackIsAdmin', 'status', 'updatedAt'])) ||
                          // Cancel waiting match by host
                          (existing().status == 'WAITING' &&
                           existing().hostUid == request.auth.uid &&
@@ -353,6 +381,19 @@ service cloud.firestore {
                        getAfter(/databases/$(database)/documents/premiumCodes/$(incoming().codeId)).data.usedCount == get(/databases/$(database)/documents/premiumCodes/$(incoming().codeId)).data.usedCount + 1;
 
       allow update, delete: if isAdmin();
+    }
+
+    // Global app configuration (Admin-controlled Free Trial Premium window)
+    match /appConfig/{docId} {
+      allow get: if isSignedIn() && isValidId(docId);
+      allow list: if false;
+      allow create, update: if isAdmin() &&
+                               docId == 'globalTrial' &&
+                               incoming().startedByUid == request.auth.uid &&
+                               incoming().keys().hasAll(['trialUntilMillis', 'startedByUid', 'updatedAt']) &&
+                               incoming().keys().hasOnly(['trialUntilMillis', 'label', 'durationDays', 'startedByUid', 'updatedAt']) &&
+                               isValidGlobalTrial(incoming());
+      allow delete: if isAdmin();
     }
   }
 }

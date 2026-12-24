@@ -94,6 +94,8 @@ fun LocalGameScreen(
     playerIsWhite: Boolean,
     timeControlKey: String,
     feedback: ChessFeedback,
+    activeStylePack: LarpStylePack = prefs.activeStylePack,
+    allowCustomSounds: Boolean = false,
     onSelectCoachId: (String) -> Unit = {},
     onSetCoachEnabled: (Boolean) -> Unit = {},
     onBack: () -> Unit,
@@ -169,12 +171,12 @@ fun LocalGameScreen(
             (resultStr == "1-0" && playerIsWhite) || (resultStr == "0-1" && !playerIsWhite) -> 1
             else -> -1
         }
-        val useWittyWin = prefs.activeStylePack == LarpStylePack.WITTY_ALIEN && prefs.wittySoundEnabled
+        val useWittyWin = activeStylePack == LarpStylePack.WITTY_ALIEN && prefs.wittySoundEnabled
         if (outcome == 1) {
             feedback.playWin(
                 soundEnabled = prefs.soundEnabled,
                 vibrationEnabled = prefs.vibrationEnabled,
-                customWinSoundPath = prefs.customWinSoundPath,
+                customWinSoundPath = if (allowCustomSounds) prefs.customWinSoundPath else "",
                 useWittyAlienWin = useWittyWin
             )
         } else {
@@ -214,7 +216,7 @@ fun LocalGameScreen(
         legalTargets = emptySet()
         hintMove = null
         status = nextStatus
-        val useWittyMove = prefs.activeStylePack == LarpStylePack.WITTY_ALIEN && prefs.wittySoundEnabled
+        val useWittyMove = activeStylePack == LarpStylePack.WITTY_ALIEN && prefs.wittySoundEnabled
         feedback.playMove(
             prefs.soundEnabled,
             prefs.vibrationEnabled,
@@ -223,11 +225,11 @@ fun LocalGameScreen(
             isCastle = move.isCastleKingSide || move.isCastleQueenSide,
             isPromotion = move.promotion != null,
             isOpponent = isOpponentMove,
-            customMoveSoundPath = prefs.customMoveSoundPath,
+            customMoveSoundPath = if (allowCustomSounds) prefs.customMoveSoundPath else "",
             useWittyAlienMove = useWittyMove
         )
         if (!nextStatus.isGameOver && !isOpponentMove && prefs.coachEnabled) {
-            when (prefs.activeStylePack) {
+            when (activeStylePack) {
                 LarpStylePack.WITTY_ALIEN -> {
                     coachMood = CoachMood.BRILLIANT
                     coachLine = BotCatalog.coachLineFor(coach, CoachMood.BRILLIANT, strings.isVi)
@@ -401,14 +403,14 @@ fun LocalGameScreen(
 
         // Interactive Chess Board
         val packBadgePair = lastMove?.let { (_, toSq) ->
-            when (prefs.activeStylePack) {
+            when (activeStylePack) {
                 LarpStylePack.WITTY_ALIEN -> toSq to "!!"
                 LarpStylePack.BOBBY_FISCHER -> toSq to "??"
                 LarpStylePack.LEVY_ROZMAN -> toSq to "Tricky?"
                 LarpStylePack.NONE -> null
             }
         }
-        val packBadgeColor = when (prefs.activeStylePack) {
+        val packBadgeColor = when (activeStylePack) {
             LarpStylePack.WITTY_ALIEN -> BrilliantTeal
             LarpStylePack.BOBBY_FISCHER -> BlunderRed
             LarpStylePack.LEVY_ROZMAN -> Color(0xFF9B5CFF)

@@ -45,7 +45,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.chess.BotCatalog
 import com.example.chess.ChessEngine
+import com.example.chess.EloRatingSystem
 import com.example.chess.GameStatus
+import com.example.chess.OnlineEloOutcome
 import com.example.chess.PieceColor
 import com.example.chess.Square
 import com.example.data.AppPreferences
@@ -56,9 +58,12 @@ import com.example.ui.ChessFeedback
 import com.example.ui.LarpStrings
 import com.example.ui.SfxType
 import com.example.ui.components.ChessBoardView
+import com.example.ui.components.PlayerRankBadges
 import com.example.ui.theme.BlunderRed
+import com.example.ui.theme.ChampGold
 import com.example.ui.theme.ElectricBlue
 import com.example.ui.theme.JetBrainsMonoFamily
+import com.example.ui.theme.NeonGreen
 import kotlinx.coroutines.launch
 
 @Composable
@@ -67,8 +72,11 @@ fun OnlineGameScreen(
     currentUid: String,
     strings: LarpStrings,
     prefs: AppPreferences,
+    activeStylePack: LarpStylePack = prefs.activeStylePack,
+    allowCustomSounds: Boolean = false,
     repo: FirestoreRepository,
     feedback: ChessFeedback,
+    onMatchFinished: (OnlineMatch, (OnlineEloOutcome) -> Unit) -> Unit = { _, _ -> },
     onBack: () -> Unit,
     onShowMessage: (String) -> Unit
 ) {
@@ -81,10 +89,16 @@ fun OnlineGameScreen(
     var selectedSq by remember { mutableStateOf<Square?>(null) }
     var legalTargets by remember { mutableStateOf<Set<Square>>(emptySet()) }
     var flipped by remember { mutableStateOf(false) }
+    var settledOutcome by remember(matchId) { mutableStateOf<OnlineEloOutcome?>(null) }
 
     val m = match
     LaunchedEffect(m?.whiteUid) {
         if (m != null && m.whiteUid != currentUid) flipped = true
+    }
+    LaunchedEffect(m?.docId, m?.status) {
+        if (m != null && m.status == "FINISHED" && m.guestUid.isNotBlank() && m.resultReason != "CANCELLED") {
+            onMatchFinished(m) { settledOutcome = it }
+        }
     }
 
     Column(
@@ -185,7 +199,32 @@ fun OnlineGameScreen(
 
         val opponentName = if (myColor == PieceColor.WHITE) m.blackName.ifBlank { "Opponent" } else m.whiteName
         val selfName = if (myColor == PieceColor.WHITE) m.whiteName else m.blackName.ifBlank { "You" }
+        val oppElo = (if (myColor == PieceColor.WHITE) m.blackElo else m.whiteElo).toInt()
+        val oppTitle = if (myColor == PieceColor.WHITE) m.blackTitle else m.whiteTitle
+        val oppIsAdmin = if (myColor == PieceColor.WHITE) m.blackIsAdmin else m.whiteIsAdmin
+        val selfElo = (if (myColor == PieceColor.WHITE) m.whiteElo else m.blackElo).toInt()
+        val selfTitle = if (myColor == PieceColor.WHITE) m.whiteTitle else m.blackTitle
+        val selfIsAdmin = if (myColor == PieceColor.WHITE) m.whiteIsAdmin else m.blackIsAdmin
 
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            PlayerRankBadges(
+                elo = oppElo,
+                rankTitle = oppTitle,
+                hasBeatenAdmin = oppTitle.equals("LUCKY", ignoreCase = true),
+                isAdminBadge = oppIsAdmin
+            )
+            Text(
+                text = "$oppElo Elo",
+                fontFamily = JetBrainsMonoFamily,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
         PlayerStrip(
             name = opponentName,
             clockMs = if (myColor == PieceColor.WHITE) m.blackRemainingMs else m.whiteRemainingMs,
@@ -221,7 +260,7 @@ fun OnlineGameScreen(
                         }
                         selectedSq = null
                         legalTargets = emptySet()
-                        val useWittyMove = prefs.activeStylePack == LarpStylePack.WITTY_ALIEN && prefs.wittySoundEnabled
+                        val useWittyMove = activeStylePack == LarpStylePack.WITTY_ALIEN && prefs.wittySoundEnabled
                         feedback.playMove(
                             prefs.soundEnabled,
                             prefs.vibrationEnabled,
@@ -229,7 +268,7 @@ fun OnlineGameScreen(
                             isCheck = st == GameStatus.CHECK || st.isGameOver,
                             isCastle = move.isCastleKingSide || move.isCastleQueenSide,
                             isPromotion = move.promotion != null,
-                            customMoveSoundPath = prefs.customMoveSoundPath,
+                            customMoveSoundPath = if (allowCustomSounds) prefs.customMoveSoundPath else "",
                             useWittyAlienMove = useWittyMove
                         )
                         if (st.isGameOver) {
@@ -237,8 +276,8 @@ fun OnlineGameScreen(
                                 feedback.playWin(
                                     soundEnabled = prefs.soundEnabled,
                                     vibrationEnabled = prefs.vibrationEnabled,
-                                    customWinSoundPath = prefs.customWinSoundPath,
-                                    useWittyAlienWin = prefs.activeStylePack == LarpStylePack.WITTY_ALIEN && prefs.wittySoundEnabled
+                                    customWinSoundPath = if (allowCustomSounds) prefs.customWinSoundPath else "",
+                                    useWittyAlienWin = activeStylePack == LarpStylePack.WITTY_ALIEN && prefs.wittySoundEnabled
                                 )
                             } else {
                                 val endSfx = if (winnerUid.isBlank()) SfxType.GAME_DRAW else SfxType.GAME_LOSE
@@ -282,6 +321,25 @@ fun OnlineGameScreen(
             advantage = 0,
             avatarRes = userAvatarRes
         )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            PlayerRankBadges(
+                elo = selfElo,
+                rankTitle = selfTitle,
+                hasBeatenAdmin = selfTitle.equals("LUCKY", ignoreCase = true),
+                isAdminBadge = selfIsAdmin
+            )
+            Text(
+                text = "$selfElo Elo",
+                fontFamily = JetBrainsMonoFamily,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
 
         if (m.status == "FINISHED") {
             val outcomeText = when {
@@ -289,18 +347,77 @@ fun OnlineGameScreen(
                 m.winnerUid == currentUid -> strings.youWin
                 else -> strings.youLose
             }
+            val resOut = settledOutcome
             Surface(
                 shape = RoundedCornerShape(16.dp),
                 color = MaterialTheme.colorScheme.surface,
                 border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(outcomeText, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
-                        Text(m.resultReason, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(outcomeText, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
+                            Text(m.resultReason, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        if (resOut != null) {
+                            val dPos = resOut.delta >= 0
+                            val dColor = if (dPos) NeonGreen else BlunderRed
+                            Surface(shape = RoundedCornerShape(10.dp), color = dColor.copy(alpha = 0.18f)) {
+                                Text(
+                                    text = "${if (dPos) "+" else ""}${resOut.delta} Elo",
+                                    fontFamily = JetBrainsMonoFamily,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = dColor,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                )
+                            }
+                        }
                     }
-                    Button(onClick = onBack, shape = RoundedCornerShape(12.dp)) {
+                    if (resOut != null) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "${resOut.oldElo} → ${resOut.newElo} Elo",
+                                fontFamily = JetBrainsMonoFamily,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            if (resOut.isPlacementRound) {
+                                Surface(shape = RoundedCornerShape(8.dp), color = ElectricBlue.copy(alpha = 0.18f)) {
+                                    Text(
+                                        text = if (strings.isVi) "Xếp hạng ${resOut.placementRoundNumber}/${EloRatingSystem.PLACEMENT_ROUNDS}"
+                                        else "Placement ${resOut.placementRoundNumber}/${EloRatingSystem.PLACEMENT_ROUNDS}",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = ElectricBlue,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+                        }
+                        resOut.newlyUnlockedTitle?.let { newTitle ->
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = ChampGold.copy(alpha = 0.22f),
+                                border = BorderStroke(1.dp, ChampGold),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = if (strings.isVi) "🎉 Danh hiệu mới mở khóa: $newTitle!"
+                                    else "🎉 New Rank Title Unlocked: $newTitle!",
+                                    color = ChampGold,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 13.sp,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                )
+                            }
+                        }
+                    }
+                    Button(onClick = onBack, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
                         Text(strings.navPlay)
                     }
                 }

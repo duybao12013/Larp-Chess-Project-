@@ -110,13 +110,17 @@ data class AppPreferences(
     val customMoveSoundPath: String = "",
     val customWinSoundPath: String = "",
     val customIconPath: String = "",
-    // Local Admin username/password gate (salted SHA-256 hash)
-    val localAdminUsername: String = "",
-    val localAdminSalt: String = "",
-    val localAdminHash: String = ""
+    // Online ranked match settlement guard
+    val settledOnlineMatchIds: Set<String> = emptySet(),
+    val guestSkillTier: String = "",
+    val guestOnlineGames: Int = 0,
+    val guestPeakRapid: Int = 700,
+    val guestWinStreak: Int = 0,
+    val guestBestWinStreak: Int = 0,
+    val guestLastEloDelta: Int = 0
 ) {
-    val hasLocalAdminConfigured: Boolean
-        get() = localAdminUsername.isNotBlank() && localAdminSalt.isNotBlank() && localAdminHash.isNotBlank()
+    fun effectiveStylePack(hasPremiumAccess: Boolean): LarpStylePack =
+        if (hasPremiumAccess) activeStylePack else LarpStylePack.NONE
 
     fun isPackSoundOn(pack: LarpStylePack): Boolean = when (pack) {
         LarpStylePack.WITTY_ALIEN -> wittySoundEnabled
@@ -179,9 +183,13 @@ class PreferencesRepository(private val context: Context) {
         val CUSTOM_WIN_SOUND = stringPreferencesKey("custom_win_sound")
         val CUSTOM_ICON = stringPreferencesKey("custom_icon")
 
-        val LOCAL_ADMIN_USER = stringPreferencesKey("local_admin_user")
-        val LOCAL_ADMIN_SALT = stringPreferencesKey("local_admin_salt")
-        val LOCAL_ADMIN_HASH = stringPreferencesKey("local_admin_hash")
+        val SETTLED_ONLINE_MATCHES = stringSetPreferencesKey("settled_online_matches")
+        val GUEST_SKILL_TIER = stringPreferencesKey("guest_skill_tier")
+        val GUEST_ONLINE_GAMES = intPreferencesKey("guest_online_games")
+        val GUEST_PEAK_RAPID = intPreferencesKey("guest_peak_rapid")
+        val GUEST_WIN_STREAK = intPreferencesKey("guest_win_streak")
+        val GUEST_BEST_WIN_STREAK = intPreferencesKey("guest_best_win_streak")
+        val GUEST_LAST_ELO_DELTA = intPreferencesKey("guest_last_elo_delta")
     }
 
     val preferencesFlow: Flow<AppPreferences> = context.dataStore.data.map { p ->
@@ -199,9 +207,9 @@ class PreferencesRepository(private val context: Context) {
             accentPalette = AccentPalette.entries.firstOrNull { it.key == p[Keys.ACCENT] } ?: AccentPalette.GREEN,
             notificationsEnabled = p[Keys.NOTIFICATIONS] ?: true,
             guestUsername = p[Keys.GUEST_NAME] ?: "Guest",
-            guestRapid = p[Keys.GUEST_RAPID] ?: 1200,
-            guestBlitz = p[Keys.GUEST_BLITZ] ?: 1000,
-            guestBullet = p[Keys.GUEST_BULLET] ?: 900,
+            guestRapid = p[Keys.GUEST_RAPID] ?: 700,
+            guestBlitz = p[Keys.GUEST_BLITZ] ?: 700,
+            guestBullet = p[Keys.GUEST_BULLET] ?: 700,
             guestPuzzleRating = p[Keys.GUEST_PUZZLE] ?: 850,
             guestPuzzleStreak = p[Keys.GUEST_STREAK] ?: 0,
             solvedPuzzleIds = p[Keys.SOLVED_PUZZLES] ?: emptySet(),
@@ -234,9 +242,13 @@ class PreferencesRepository(private val context: Context) {
             customMoveSoundPath = p[Keys.CUSTOM_MOVE_SOUND] ?: "",
             customWinSoundPath = p[Keys.CUSTOM_WIN_SOUND] ?: "",
             customIconPath = p[Keys.CUSTOM_ICON] ?: "",
-            localAdminUsername = p[Keys.LOCAL_ADMIN_USER] ?: "",
-            localAdminSalt = p[Keys.LOCAL_ADMIN_SALT] ?: "",
-            localAdminHash = p[Keys.LOCAL_ADMIN_HASH] ?: ""
+            settledOnlineMatchIds = p[Keys.SETTLED_ONLINE_MATCHES] ?: emptySet(),
+            guestSkillTier = p[Keys.GUEST_SKILL_TIER] ?: "",
+            guestOnlineGames = p[Keys.GUEST_ONLINE_GAMES] ?: 0,
+            guestPeakRapid = p[Keys.GUEST_PEAK_RAPID] ?: 700,
+            guestWinStreak = p[Keys.GUEST_WIN_STREAK] ?: 0,
+            guestBestWinStreak = p[Keys.GUEST_BEST_WIN_STREAK] ?: 0,
+            guestLastEloDelta = p[Keys.GUEST_LAST_ELO_DELTA] ?: 0
         )
     }
 
@@ -323,16 +335,22 @@ class PreferencesRepository(private val context: Context) {
     suspend fun setCustomWinSoundPath(path: String) = context.dataStore.edit { it[Keys.CUSTOM_WIN_SOUND] = path }
     suspend fun setCustomIconPath(path: String) = context.dataStore.edit { it[Keys.CUSTOM_ICON] = path }
 
-    suspend fun saveLocalAdminCredentials(username: String, salt: String, hash: String) = context.dataStore.edit {
-        it[Keys.LOCAL_ADMIN_USER] = username.trim()
-        it[Keys.LOCAL_ADMIN_SALT] = salt
-        it[Keys.LOCAL_ADMIN_HASH] = hash
+    suspend fun markOnlineMatchSettled(matchId: String, newElo: Int, delta: Int, onlineGames: Int, winStreak: Int, bestStreak: Int) = context.dataStore.edit { p ->
+        p[Keys.SETTLED_ONLINE_MATCHES] = (p[Keys.SETTLED_ONLINE_MATCHES] ?: emptySet()) + matchId
+        p[Keys.GUEST_RAPID] = newElo
+        p[Keys.GUEST_LAST_ELO_DELTA] = delta
+        p[Keys.GUEST_ONLINE_GAMES] = onlineGames
+        p[Keys.GUEST_PEAK_RAPID] = maxOf(p[Keys.GUEST_PEAK_RAPID] ?: newElo, newElo)
+        p[Keys.GUEST_WIN_STREAK] = winStreak
+        p[Keys.GUEST_BEST_WIN_STREAK] = maxOf(p[Keys.GUEST_BEST_WIN_STREAK] ?: bestStreak, bestStreak)
     }
 
-    suspend fun clearLocalAdminCredentials() = context.dataStore.edit {
-        it[Keys.LOCAL_ADMIN_USER] = ""
-        it[Keys.LOCAL_ADMIN_SALT] = ""
-        it[Keys.LOCAL_ADMIN_HASH] = ""
+    suspend fun saveGuestSkillTier(tierKey: String, startingElo: Int) = context.dataStore.edit { p ->
+        p[Keys.GUEST_SKILL_TIER] = tierKey
+        p[Keys.GUEST_RAPID] = startingElo
+        p[Keys.GUEST_BLITZ] = startingElo
+        p[Keys.GUEST_BULLET] = startingElo
+        p[Keys.GUEST_PEAK_RAPID] = startingElo
     }
 
     suspend fun recordPuzzleSolved(puzzleId: String, ratingDelta: Int) {
@@ -356,6 +374,7 @@ class PreferencesRepository(private val context: Context) {
     }
 
     suspend fun recordLocalGameResult(timeControlKey: String, outcome: Int /* 1=win, 0=draw, -1=loss */) {
+        // Online matches only affect Elo rating and Rank titles; local games track match history only.
         context.dataStore.edit { p ->
             p[Keys.GAMES_PLAYED] = (p[Keys.GAMES_PLAYED] ?: 0) + 1
             when (outcome) {
@@ -363,18 +382,6 @@ class PreferencesRepository(private val context: Context) {
                 -1 -> p[Keys.LOSSES] = (p[Keys.LOSSES] ?: 0) + 1
                 else -> p[Keys.DRAWS] = (p[Keys.DRAWS] ?: 0) + 1
             }
-            val delta = when (outcome) { 1 -> 18; -1 -> -14; else -> 2 }
-            val ratingKey = when (timeControlKey) {
-                "bullet" -> Keys.GUEST_BULLET
-                "blitz" -> Keys.GUEST_BLITZ
-                else -> Keys.GUEST_RAPID
-            }
-            val fallback = when (timeControlKey) {
-                "bullet" -> 900
-                "blitz" -> 1000
-                else -> 1200
-            }
-            p[ratingKey] = ((p[ratingKey] ?: fallback) + delta).coerceIn(300, 3500)
         }
     }
 }

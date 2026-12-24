@@ -81,6 +81,17 @@ data class UserProfile(
     val lastRedeemedCodeId: String = "",
     val boardTheme: String = "classic",
     val pieceStyle: String = "classic",
+    val onlineGamesPlayed: Long = 0L,
+    val startingTierChosen: Boolean = false,
+    val skillTier: String = "",
+    val rankTitle: String = "",
+    val imWinsCount: Long = 0L,
+    val cmWinsCount: Long = 0L,
+    val hasBeatenAdmin: Boolean = false,
+    val peakRapid: Long = 700L,
+    val currentWinStreak: Long = 0L,
+    val bestWinStreak: Long = 0L,
+    val lastEloDelta: Long = 0L,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
@@ -89,6 +100,39 @@ data class UserProfile(
         val diff = premiumUntilMillis - System.currentTimeMillis()
         if (diff <= 0L) return 0
         return ((diff + 86_399_999L) / 86_400_000L).toInt()
+    }
+}
+
+@Keep
+@IgnoreExtraProperties
+data class GlobalTrialConfig(
+    @DocumentId val docId: String = "globalTrial",
+    val trialUntilMillis: Long = 0L,
+    val label: String = "",
+    val durationDays: Long = 0L,
+    val startedByUid: String = "",
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    fun isActive(): Boolean = trialUntilMillis > System.currentTimeMillis()
+    fun isIndefinite(): Boolean = trialUntilMillis >= 4_000_000_000_000L
+    fun daysRemaining(): Int {
+        val diff = trialUntilMillis - System.currentTimeMillis()
+        if (diff <= 0L) return 0
+        return ((diff + 86_399_999L) / 86_400_000L).toInt()
+    }
+    fun remainingLabel(isVi: Boolean): String {
+        if (!isActive()) return if (isVi) "Đã tắt" else "Off"
+        if (isIndefinite()) return if (isVi) "Mở cho đến khi tắt" else "Open until turned off"
+        val diffMs = (trialUntilMillis - System.currentTimeMillis()).coerceAtLeast(0L)
+        val totalMins = (diffMs + 59_999L) / 60_000L
+        val days = totalMins / 1440L
+        val hours = (totalMins % 1440L) / 60L
+        val mins = totalMins % 60L
+        return when {
+            days > 0L -> if (isVi) "Còn ${days} ngày ${hours}g" else "${days}d ${hours}h left"
+            hours > 0L -> if (isVi) "Còn ${hours}g ${mins}p" else "${hours}h ${mins}m left"
+            else -> if (isVi) "Còn ${mins}p" else "${mins}m left"
+        }
     }
 }
 
@@ -108,6 +152,9 @@ data class PublicProfile(
     val draws: Long = 0L,
     val proBadge: Boolean = false,
     val publicVisible: Boolean = true,
+    val rankTitle: String = "",
+    val hasBeatenAdmin: Boolean = false,
+    val isAdminBadge: Boolean = false,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
 
@@ -152,6 +199,12 @@ data class OnlineMatch(
     val resultReason: String = "",
     val drawOfferBy: String = "",
     val openLobby: Boolean = true,
+    val whiteElo: Long = 700L,
+    val blackElo: Long = 700L,
+    val whiteTitle: String = "",
+    val blackTitle: String = "",
+    val whiteIsAdmin: Boolean = false,
+    val blackIsAdmin: Boolean = false,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )

@@ -118,6 +118,8 @@ fun SettingsScreen(
     cloudProfile: UserProfile?,
     isSignedIn: Boolean,
     isAdmin: Boolean,
+    hasPremiumAccess: Boolean = false,
+    isGlobalTrialActive: Boolean = false,
     onBack: () -> Unit,
     onSignIn: () -> Unit,
     onSignOut: () -> Unit,
@@ -145,13 +147,13 @@ fun SettingsScreen(
     onClearWinSound: () -> Unit = {},
     onImportCustomIcon: (Uri) -> Unit = {},
     onClearCustomIcon: () -> Unit = {},
-    onSetupLocalAdmin: (String, String, (Boolean, String?) -> Unit) -> Unit = { _, _, _ -> },
-    onUnlockLocalAdmin: (String, String, (Boolean, String?) -> Unit) -> Unit = { _, _, _ -> },
+    onUnlockSecretAdmin: (String, String, (Boolean, String?) -> Unit) -> Unit = { _, _, _ -> },
     onLockLocalAdmin: () -> Unit = {},
     feedback: ChessFeedback? = null
 ) {
     val accent = MaterialTheme.colorScheme.primary
-    val hasPro = cloudProfile?.hasActivePremium() == true
+    val hasPro = hasPremiumAccess
+    val hasPersonalPro = cloudProfile?.hasActivePremium() == true
     val displayName = cloudProfile?.username?.takeIf { it.isNotBlank() } ?: prefs.guestUsername
     val selectedAvatarRes = remember(prefs.selectedAvatarId) { BotCatalog.findAvatarRes(prefs.selectedAvatarId) }
 
@@ -162,6 +164,7 @@ fun SettingsScreen(
     var showLangPicker by remember { mutableStateOf(false) }
     var showAvatarPicker by remember { mutableStateOf(false) }
     var showAdminLoginDialog by remember { mutableStateOf(false) }
+    var aboutTapCount by remember { mutableStateOf(0) }
 
     val moveAudioPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) onImportMoveSound(uri)
@@ -292,8 +295,11 @@ fun SettingsScreen(
                         )
                         Text(
                             text = if (isSignedIn) {
-                                if (hasPro) "PRO • ${cloudProfile?.premiumDaysRemaining() ?: 0} ${strings.daysLeft}"
-                                else cloudProfile?.email ?: ""
+                                when {
+                                    hasPersonalPro -> "PRO • ${cloudProfile?.premiumDaysRemaining() ?: 0} ${strings.daysLeft}"
+                                    isGlobalTrialActive -> if (strings.isVi) "FREE TRIAL ĐANG MỞ" else "FREE TRIAL ACTIVE"
+                                    else -> cloudProfile?.email ?: ""
+                                }
                             } else strings.guestSubtitle,
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -367,29 +373,31 @@ fun SettingsScreen(
                     subtitle = strings.historyStatsSub,
                     onClick = onOpenStats
                 )
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                SettingsNavRow(
-                    icon = Icons.Rounded.AdminPanelSettings,
-                    iconTint = if (isAdmin) accent else ChampGold,
-                    title = if (isAdmin) strings.adminConsole else if (strings.isVi) "Đăng nhập Admin (Mật khẩu)" else "Admin Login (Password)",
-                    subtitle = if (isAdmin) strings.adminConsoleSub else if (strings.isVi) "Thiết lập hoặc nhập tài khoản Admin cục bộ" else "Set up or sign in with local Admin credentials",
-                    trailing = {
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = (if (isAdmin) accent else ChampGold).copy(alpha = 0.2f)
-                        ) {
-                            Text(
-                                text = if (isAdmin) "ADMIN" else if (strings.isVi) "KHÓA" else "LOCKED",
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = if (isAdmin) accent else ChampGold,
-                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
-                            )
-                        }
-                    },
-                    onClick = { if (isAdmin) onOpenAdmin() else showAdminLoginDialog = true },
-                    modifier = Modifier.testTag("settings_admin_row")
-                )
+                if (isAdmin) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    SettingsNavRow(
+                        icon = Icons.Rounded.AdminPanelSettings,
+                        iconTint = accent,
+                        title = strings.adminConsole,
+                        subtitle = strings.adminConsoleSub,
+                        trailing = {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = accent.copy(alpha = 0.2f)
+                            ) {
+                                Text(
+                                    text = "ADMIN",
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = accent,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                                )
+                            }
+                        },
+                        onClick = onOpenAdmin,
+                        modifier = Modifier.testTag("settings_admin_row")
+                    )
+                }
             }
         }
 
@@ -400,10 +408,12 @@ fun SettingsScreen(
             SettingsGroupCard {
                 StylePackSettingsRow(
                     portraitRes = R.drawable.pack_witty_alien,
-                    title = if (strings.isVi) "Witty Aliens Mode" else "Witty Aliens Mode",
+                    title = "Witty Aliens Mode",
                     subtitle = if (strings.isVi) "Mọi nước đi !! • Nhạc ET khi thắng" else "Every move !! • ET win track",
                     badgeColor = Color(0xFF5CF23A),
-                    isActive = prefs.activeStylePack == LarpStylePack.WITTY_ALIEN,
+                    isActive = hasPremiumAccess && prefs.activeStylePack == LarpStylePack.WITTY_ALIEN,
+                    isLocked = !hasPremiumAccess,
+                    isTrial = !hasPersonalPro && isGlobalTrialActive,
                     activeLabel = if (strings.isVi) "ĐANG BẬT" else "ACTIVE",
                     onClick = { onOpenStylePack(LarpStylePack.WITTY_ALIEN) },
                     modifier = Modifier.testTag("pack_row_witty_alien")
@@ -414,7 +424,9 @@ fun SettingsScreen(
                     title = "Bobby Fischer Mode",
                     subtitle = if (strings.isVi) "Mọi nước đi ?? • Bạn nên đầu hàng" else "Every move ?? • You should resign.",
                     badgeColor = Color(0xFFD9B464),
-                    isActive = prefs.activeStylePack == LarpStylePack.BOBBY_FISCHER,
+                    isActive = hasPremiumAccess && prefs.activeStylePack == LarpStylePack.BOBBY_FISCHER,
+                    isLocked = !hasPremiumAccess,
+                    isTrial = !hasPersonalPro && isGlobalTrialActive,
                     activeLabel = if (strings.isVi) "ĐANG BẬT" else "ACTIVE",
                     onClick = { onOpenStylePack(LarpStylePack.BOBBY_FISCHER) },
                     modifier = Modifier.testTag("pack_row_bobby_fischer")
@@ -425,7 +437,9 @@ fun SettingsScreen(
                     title = "Levy Rozman Mode",
                     subtitle = if (strings.isVi) "Mọi nước đi hiện Tricky?" else "Every move shows Tricky?",
                     badgeColor = Color(0xFF9B5CFF),
-                    isActive = prefs.activeStylePack == LarpStylePack.LEVY_ROZMAN,
+                    isActive = hasPremiumAccess && prefs.activeStylePack == LarpStylePack.LEVY_ROZMAN,
+                    isLocked = !hasPremiumAccess,
+                    isTrial = !hasPersonalPro && isGlobalTrialActive,
                     activeLabel = if (strings.isVi) "ĐANG BẬT" else "ACTIVE",
                     onClick = { onOpenStylePack(LarpStylePack.LEVY_ROZMAN) },
                     modifier = Modifier.testTag("pack_row_levy_rozman")
@@ -441,9 +455,18 @@ fun SettingsScreen(
                 CustomMediaRow(
                     icon = Icons.Rounded.MusicNote,
                     title = if (strings.isVi) "Âm thanh nước đi (MP3)" else "Custom Move Sound (MP3)",
-                    subtitle = if (prefs.customMoveSoundPath.isNotBlank()) (if (strings.isVi) "Đã tải lên MP3 riêng" else "Custom MP3 active") else (if (strings.isVi) "Mặc định / Gói phong cách" else "Default / Pack sound"),
-                    hasCustom = prefs.customMoveSoundPath.isNotBlank(),
-                    onPick = { moveAudioPicker.launch(arrayOf("audio/mpeg", "audio/*")) },
+                    subtitle = when {
+                        !hasPro -> if (strings.isVi) "Cần Premium để tải MP3 riêng" else "Requires Premium to upload MP3"
+                        prefs.customMoveSoundPath.isNotBlank() -> if (strings.isVi) "Đã tải lên MP3 riêng" else "Custom MP3 active"
+                        else -> if (strings.isVi) "Mặc định / Gói phong cách" else "Default / Pack sound"
+                    },
+                    hasCustom = hasPro && prefs.customMoveSoundPath.isNotBlank(),
+                    isLocked = !hasPro,
+                    isTrialActive = !hasPersonalPro && isGlobalTrialActive,
+                    onPick = {
+                        if (hasPro) moveAudioPicker.launch(arrayOf("audio/mpeg", "audio/*"))
+                        else onOpenStore()
+                    },
                     onPreview = { feedback?.previewCustomFile(prefs.customMoveSoundPath) },
                     onClear = onClearMoveSound,
                     modifier = Modifier.testTag("upload_move_mp3_row")
@@ -452,9 +475,18 @@ fun SettingsScreen(
                 CustomMediaRow(
                     icon = Icons.Rounded.EmojiEvents,
                     title = if (strings.isVi) "Nhạc chiến thắng (MP3)" else "Custom Win Sound (MP3)",
-                    subtitle = if (prefs.customWinSoundPath.isNotBlank()) (if (strings.isVi) "Đã tải lên MP3 riêng" else "Custom MP3 active") else (if (strings.isVi) "Mặc định / Nhạc ET" else "Default / Pack song"),
-                    hasCustom = prefs.customWinSoundPath.isNotBlank(),
-                    onPick = { winAudioPicker.launch(arrayOf("audio/mpeg", "audio/*")) },
+                    subtitle = when {
+                        !hasPro -> if (strings.isVi) "Cần Premium để tải MP3 riêng" else "Requires Premium to upload MP3"
+                        prefs.customWinSoundPath.isNotBlank() -> if (strings.isVi) "Đã tải lên MP3 riêng" else "Custom MP3 active"
+                        else -> if (strings.isVi) "Mặc định / Nhạc ET" else "Default / Pack song"
+                    },
+                    hasCustom = hasPro && prefs.customWinSoundPath.isNotBlank(),
+                    isLocked = !hasPro,
+                    isTrialActive = !hasPersonalPro && isGlobalTrialActive,
+                    onPick = {
+                        if (hasPro) winAudioPicker.launch(arrayOf("audio/mpeg", "audio/*"))
+                        else onOpenStore()
+                    },
                     onPreview = { feedback?.previewCustomFile(prefs.customWinSoundPath) },
                     onClear = onClearWinSound,
                     modifier = Modifier.testTag("upload_win_mp3_row")
@@ -643,7 +675,14 @@ fun SettingsScreen(
                     iconTint = ElectricBlue,
                     title = strings.about,
                     subtitle = "v1.0.0 • LarpChess.com",
-                    onClick = {}
+                    onClick = {
+                        aboutTapCount += 1
+                        if (aboutTapCount >= 7) {
+                            aboutTapCount = 0
+                            showAdminLoginDialog = true
+                        }
+                    },
+                    modifier = Modifier.testTag("settings_about_row")
                 )
             }
         }
@@ -810,20 +849,10 @@ fun SettingsScreen(
         )
     }
     if (showAdminLoginDialog) {
-        LocalAdminLoginDialog(
+        SecretAdminLoginDialog(
             isVi = strings.isVi,
-            isConfigured = prefs.hasLocalAdminConfigured,
-            storedUsername = prefs.localAdminUsername,
-            onSetup = { user, pass, onErr ->
-                onSetupLocalAdmin(user, pass) { ok, err ->
-                    if (ok) {
-                        showAdminLoginDialog = false
-                        onOpenAdmin()
-                    } else onErr(err ?: "Error")
-                }
-            },
             onUnlock = { user, pass, onErr ->
-                onUnlockLocalAdmin(user, pass) { ok, err ->
+                onUnlockSecretAdmin(user, pass) { ok, err ->
                     if (ok) {
                         showAdminLoginDialog = false
                         onOpenAdmin()
@@ -842,6 +871,8 @@ private fun StylePackSettingsRow(
     subtitle: String,
     badgeColor: Color,
     isActive: Boolean,
+    isLocked: Boolean,
+    isTrial: Boolean,
     activeLabel: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -867,17 +898,44 @@ private fun StylePackSettingsRow(
             Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
             Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
         }
-        if (isActive) {
-            Surface(shape = RoundedCornerShape(8.dp), color = badgeColor.copy(alpha = 0.22f)) {
-                Text(
-                    activeLabel,
-                    color = badgeColor,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
-                )
+        when {
+            isActive -> {
+                Surface(shape = RoundedCornerShape(8.dp), color = badgeColor.copy(alpha = 0.22f)) {
+                    Text(
+                        activeLabel,
+                        color = badgeColor,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
+                    )
+                }
+                Spacer(Modifier.width(4.dp))
             }
-            Spacer(Modifier.width(4.dp))
+            isLocked -> {
+                Surface(shape = RoundedCornerShape(8.dp), color = ChampGold.copy(alpha = 0.2f)) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Icon(Icons.Rounded.Lock, contentDescription = "Pro", tint = ChampGold, modifier = Modifier.size(11.dp))
+                        Text("PRO", color = ChampGold, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
+                    }
+                }
+                Spacer(Modifier.width(4.dp))
+            }
+            isTrial -> {
+                Surface(shape = RoundedCornerShape(8.dp), color = RoyalPurple.copy(alpha = 0.24f)) {
+                    Text(
+                        "TRIAL",
+                        color = RoyalPurple,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
+                    )
+                }
+                Spacer(Modifier.width(4.dp))
+            }
         }
         Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
@@ -889,6 +947,8 @@ private fun CustomMediaRow(
     title: String,
     subtitle: String,
     hasCustom: Boolean,
+    isLocked: Boolean = false,
+    isTrialActive: Boolean = false,
     onPick: () -> Unit,
     onPreview: (() -> Unit)?,
     onClear: () -> Unit,
@@ -902,37 +962,79 @@ private fun CustomMediaRow(
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(icon, contentDescription = null, tint = if (hasCustom) accent else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(22.dp))
+        Icon(
+            icon,
+            contentDescription = null,
+            tint = when {
+                isLocked -> ChampGold
+                hasCustom -> accent
+                else -> MaterialTheme.colorScheme.onSurfaceVariant
+            },
+            modifier = Modifier.size(22.dp)
+        )
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-            Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = if (hasCustom) accent else MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-        }
-        if (hasCustom && onPreview != null) {
-            IconButton(onClick = onPreview) {
-                Icon(Icons.Rounded.PlayArrow, contentDescription = "Preview", tint = accent)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                if (isLocked) {
+                    Surface(shape = RoundedCornerShape(6.dp), color = ChampGold.copy(alpha = 0.2f)) {
+                        Text(
+                            text = "PRO",
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = ChampGold,
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                        )
+                    }
+                } else if (isTrialActive) {
+                    Surface(shape = RoundedCornerShape(6.dp), color = ChampGold.copy(alpha = 0.2f)) {
+                        Text(
+                            text = "TRIAL",
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = ChampGold,
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                        )
+                    }
+                }
             }
+            Text(
+                subtitle,
+                style = MaterialTheme.typography.bodyMedium,
+                color = when {
+                    isLocked -> ChampGold.copy(alpha = 0.85f)
+                    hasCustom -> accent
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                maxLines = 1
+            )
         }
-        if (hasCustom) {
-            IconButton(onClick = onClear) {
-                Icon(Icons.Rounded.Close, contentDescription = "Reset", tint = BlunderRed)
-            }
+        if (isLocked) {
+            Icon(Icons.Rounded.Lock, contentDescription = "Premium required", tint = ChampGold, modifier = Modifier.size(20.dp))
         } else {
-            Icon(Icons.Rounded.UploadFile, contentDescription = "Upload", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (hasCustom && onPreview != null) {
+                IconButton(onClick = onPreview) {
+                    Icon(Icons.Rounded.PlayArrow, contentDescription = "Preview", tint = accent)
+                }
+            }
+            if (hasCustom) {
+                IconButton(onClick = onClear) {
+                    Icon(Icons.Rounded.Close, contentDescription = "Reset", tint = BlunderRed)
+                }
+            } else {
+                Icon(Icons.Rounded.UploadFile, contentDescription = "Upload", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
     }
 }
 
 @Composable
-private fun LocalAdminLoginDialog(
+private fun SecretAdminLoginDialog(
     isVi: Boolean,
-    isConfigured: Boolean,
-    storedUsername: String,
-    onSetup: (String, String, (String) -> Unit) -> Unit,
     onUnlock: (String, String, (String) -> Unit) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var username by remember { mutableStateOf(if (isConfigured) storedUsername else "") }
+    var username by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
@@ -940,23 +1042,15 @@ private fun LocalAdminLoginDialog(
         onDismissRequest = onDismiss,
         icon = { Icon(Icons.Rounded.Key, contentDescription = null, tint = ChampGold) },
         title = {
-            Text(
-                if (isConfigured) {
-                    if (isVi) "Đăng nhập Admin" else "Admin Login"
-                } else {
-                    if (isVi) "Thiết lập mật khẩu Admin" else "Set Up Local Admin"
-                }
-            )
+            Text(if (isVi) "Truy cập quản trị" else "Admin Access")
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = if (isConfigured) {
-                        if (isVi) "Nhập tài khoản và mật khẩu Admin cục bộ. Đồng bộ mã cloud vẫn cần Google Admin."
-                        else "Enter your local Admin username and password. Cloud code sync still requires Google Admin."
+                    text = if (isVi) {
+                        "Nhập tài khoản quản trị được cấu hình trong mục Secrets."
                     } else {
-                        if (isVi) "Tạo tên đăng nhập & mật khẩu Admin cục bộ (được mã hóa băm SHA-256 an toàn)."
-                        else "Create a local Admin username & password (stored securely as a salted SHA-256 hash)."
+                        "Enter your private Admin credentials configured in AI Studio Secrets."
                     },
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -981,17 +1075,11 @@ private fun LocalAdminLoginDialog(
         },
         confirmButton = {
             Button(
-                onClick = {
-                    if (isConfigured) {
-                        onUnlock(username, password) { err -> errorMsg = err }
-                    } else {
-                        onSetup(username, password) { err -> errorMsg = err }
-                    }
-                },
+                onClick = { onUnlock(username, password) { err -> errorMsg = err } },
                 colors = ButtonDefaults.buttonColors(containerColor = ChampGold, contentColor = Color(0xFF1A1405)),
                 modifier = Modifier.testTag("admin_login_submit")
             ) {
-                Text(if (isConfigured) (if (isVi) "Đăng nhập" else "Unlock") else (if (isVi) "Lưu & Mở" else "Save & Unlock"), fontWeight = FontWeight.Bold)
+                Text(if (isVi) "Mở khóa" else "Unlock", fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
