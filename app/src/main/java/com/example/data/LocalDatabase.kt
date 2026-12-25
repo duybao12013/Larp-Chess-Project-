@@ -55,7 +55,9 @@ abstract class LocalChessDatabase : RoomDatabase() {
                     context.applicationContext,
                     LocalChessDatabase::class.java,
                     "larpchess_local.db"
-                ).build().also { INSTANCE = it }
+                ).fallbackToDestructiveMigration(dropAllTables = true)
+                    .build()
+                    .also { INSTANCE = it }
             }
         }
     }

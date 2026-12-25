@@ -37,6 +37,24 @@ jobs:
             echo "::error::Missing gradle/wrapper/gradle-wrapper.jar in repository."
             exit 1
           fi
+          if [ ! -f app/google-services.json ]; then
+            echo "::error::Missing app/google-services.json! Without it, the APK crashes on startup (Default FirebaseApp is not initialized)."
+            exit 1
+          fi
+          python3 - <<'PY'
+          import json, sys
+          with open('app/google-services.json', 'r', encoding='utf-8') as f:
+              data = json.load(f)
+          pid = data.get('project_info', {}).get('project_id', '')
+          pkgs = [c.get('client_info', {}).get('android_client_info', {}).get('package_name', '') for c in data.get('client', [])]
+          if not pid or 'remixed-project-id' in pid:
+              print('::error::app/google-services.json has missing or placeholder project_id.')
+              sys.exit(1)
+          if 'com.aistudio.larpchess.kxmpvz' not in pkgs:
+              print(f'::error::app/google-services.json does not contain com.aistudio.larpchess.kxmpvz (found: {pkgs})')
+              sys.exit(1)
+          print(f'Verified app/google-services.json for project={pid}, packages={pkgs}')
+          PY
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -263,8 +281,12 @@ jobs:
             ls -laR app/build/outputs/apk/ || true
             exit 1
           fi
-          VERSION="${GITHUB_REF_NAME:-v1.2}"
-          if [[ "$GITHUB_REF" != refs/tags/* ]]; then
+          VERSION="$(grep -E 'versionName\s*=' app/build.gradle.kts | head -n1 | sed -E 's/.*"([^"]+)".*/\1/' || true)"
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            VERSION="${GITHUB_REF_NAME}"
+          elif [ -n "$VERSION" ]; then
+            VERSION="v${VERSION}"
+          else
             VERSION="v1.2"
           fi
           SAFE_VERSION="$(echo "$VERSION" | tr '/ ' '--')"
@@ -272,6 +294,7 @@ jobs:
           cp "$SRC_APK" "$OUT_FILE"
           ls -lh "$OUT_FILE"
           echo "APK_FILE=$OUT_FILE" >> "$GITHUB_ENV"
+          echo "RELEASE_TAG=$SAFE_VERSION" >> "$GITHUB_ENV"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
@@ -280,9 +303,12 @@ jobs:
           path: ${{ env.APK_FILE }}
           if-no-files-found: error
 
-      - name: Publish GitHub Release (on v* tag)
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Publish GitHub Release automatically
+        if: startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ env.RELEASE_TAG }}
+          name: LarpChess ${{ env.RELEASE_TAG }}
           files: ${{ env.APK_FILE }}
           generate_release_notes: true
+          make_latest: true

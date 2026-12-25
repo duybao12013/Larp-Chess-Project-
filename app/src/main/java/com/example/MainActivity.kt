@@ -1,6 +1,7 @@
 package com.example
 
 import android.os.Bundle
+import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -70,6 +71,7 @@ import com.example.ui.screens.PlayHubScreen
 import com.example.ui.screens.PuzzlesScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.SocialScreen
+import com.example.ui.screens.StartupErrorScreen
 import com.example.ui.screens.StatsScreen
 import com.example.ui.screens.StoreScreen
 import com.example.ui.screens.StylePackScreen
@@ -77,6 +79,8 @@ import com.example.ui.screens.UsernameDialog
 import com.example.ui.stringsFor
 import com.example.ui.theme.LarpChessTheme
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
+import com.google.firebase.FirebaseOptions
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import kotlinx.coroutines.Dispatchers
@@ -86,10 +90,99 @@ import kotlinx.coroutines.withContext
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        installCrashRecorder()
+        val previousCrash = readSavedCrash()
+        val firebaseError = ensureFirebaseInitialized()
         enableEdgeToEdge()
         setContent {
-            LarpChessApp()
+            var dismissedCrash by remember { mutableStateOf(false) }
+            when {
+                firebaseError != null -> StartupErrorScreen(
+                    title = "Firebase Config Missing",
+                    subtitle = "Include app/google-services.json and rebuild the APK.",
+                    details = firebaseError,
+                    showContinue = false,
+                    onContinue = {}
+                )
+                previousCrash != null && !dismissedCrash -> StartupErrorScreen(
+                    title = "Last Crash Log",
+                    subtitle = "Copy this error so it can be fixed, or continue to launch.",
+                    details = previousCrash,
+                    showContinue = true,
+                    onContinue = {
+                        clearSavedCrash()
+                        dismissedCrash = true
+                    }
+                )
+                else -> LarpChessApp()
+            }
         }
+    }
+
+    private fun ensureFirebaseInitialized(): String? {
+        return try {
+            if (FirebaseApp.getApps(this).isEmpty()) {
+                val opts = FirebaseOptions.fromResource(this)
+                if (opts != null) {
+                    FirebaseApp.initializeApp(this, opts)
+                } else {
+                    FirebaseApp.initializeApp(this)
+                }
+            }
+            if (FirebaseApp.getApps(this).isEmpty()) {
+                "Default FirebaseApp could not be initialized for ${packageName}.\n\n" +
+                    "Verify app/google-services.json exists in the repo and matches package_name \"$packageName\"."
+            } else {
+                null
+            }
+        } catch (t: Throwable) {
+            Log.e("LarpChess", "Firebase initialization failed", t)
+            "Firebase init error (${packageName}):\n${t.stackTraceToString().take(2500)}"
+        }
+    }
+
+    private fun installCrashRecorder() {
+        val current = Thread.getDefaultUncaughtExceptionHandler()
+        if (current is CrashRecorderHandler) return
+        val prefs = applicationContext.getSharedPreferences(CRASH_PREFS, MODE_PRIVATE)
+        Thread.setDefaultUncaughtExceptionHandler(CrashRecorderHandler(current, prefs))
+    }
+
+    private fun readSavedCrash(): String? =
+        applicationContext.getSharedPreferences(CRASH_PREFS, MODE_PRIVATE)
+            .getString(CRASH_KEY, null)
+            ?.takeIf { it.isNotBlank() }
+
+    private fun clearSavedCrash() {
+        applicationContext.getSharedPreferences(CRASH_PREFS, MODE_PRIVATE)
+            .edit()
+            .remove(CRASH_KEY)
+            .apply()
+    }
+
+    private class CrashRecorderHandler(
+        private val delegate: Thread.UncaughtExceptionHandler?,
+        private val prefs: android.content.SharedPreferences
+    ) : Thread.UncaughtExceptionHandler {
+        override fun uncaughtException(thread: Thread, throwable: Throwable) {
+            try {
+                val report = buildString {
+                    append("Version: ").append(BuildConfig.VERSION_NAME)
+                        .append(" (build ").append(BuildConfig.VERSION_CODE).append(")\n")
+                    append("Thread: ").append(thread.name).append("\n\n")
+                    append(throwable.stackTraceToString().take(3500))
+                }
+                prefs.edit().putString(CRASH_KEY, report).commit()
+            } catch (_: Throwable) {
+            } finally {
+                delegate?.uncaughtException(thread, throwable)
+            }
+        }
+    }
+
+    companion object {
+        private const val CRASH_PREFS = "larpchess_crash"
+        private const val CRASH_KEY = "last_uncaught_crash"
     }
 }
 
