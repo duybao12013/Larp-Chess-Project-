@@ -49,7 +49,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Image
-import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.UploadFile
@@ -60,7 +59,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -147,8 +145,6 @@ fun SettingsScreen(
     onClearWinSound: () -> Unit = {},
     onImportCustomIcon: (Uri) -> Unit = {},
     onClearCustomIcon: () -> Unit = {},
-    onUnlockSecretAdmin: (String, String, (Boolean, String?) -> Unit) -> Unit = { _, _, _ -> },
-    onLockLocalAdmin: () -> Unit = {},
     feedback: ChessFeedback? = null
 ) {
     val accent = MaterialTheme.colorScheme.primary
@@ -163,7 +159,6 @@ fun SettingsScreen(
     var showThinkPicker by remember { mutableStateOf(false) }
     var showLangPicker by remember { mutableStateOf(false) }
     var showAvatarPicker by remember { mutableStateOf(false) }
-    var showAdminLoginDialog by remember { mutableStateOf(false) }
     var aboutTapCount by remember { mutableStateOf(0) }
 
     val moveAudioPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -679,7 +674,7 @@ fun SettingsScreen(
                         aboutTapCount += 1
                         if (aboutTapCount >= 7) {
                             aboutTapCount = 0
-                            showAdminLoginDialog = true
+                            if (isAdmin) onOpenAdmin()
                         }
                     },
                     modifier = Modifier.testTag("settings_about_row")
@@ -848,20 +843,6 @@ fun SettingsScreen(
             confirmButton = { TextButton(onClick = { showThinkPicker = false }) { Text("Close") } }
         )
     }
-    if (showAdminLoginDialog) {
-        SecretAdminLoginDialog(
-            isVi = strings.isVi,
-            onUnlock = { user, pass, onErr ->
-                onUnlockSecretAdmin(user, pass) { ok, err ->
-                    if (ok) {
-                        showAdminLoginDialog = false
-                        onOpenAdmin()
-                    } else onErr(err ?: "Error")
-                }
-            },
-            onDismiss = { showAdminLoginDialog = false }
-        )
-    }
 }
 
 @Composable
@@ -1026,66 +1007,6 @@ private fun CustomMediaRow(
             }
         }
     }
-}
-
-@Composable
-private fun SecretAdminLoginDialog(
-    isVi: Boolean,
-    onUnlock: (String, String, (String) -> Unit) -> Unit,
-    onDismiss: () -> Unit
-) {
-    var username by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
-    var errorMsg by remember { mutableStateOf<String?>(null) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        icon = { Icon(Icons.Rounded.Key, contentDescription = null, tint = ChampGold) },
-        title = {
-            Text(if (isVi) "Truy cập quản trị" else "Admin Access")
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    text = if (isVi) {
-                        "Nhập tài khoản quản trị được cấu hình trong mục Secrets."
-                    } else {
-                        "Enter your private Admin credentials configured in AI Studio Secrets."
-                    },
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                OutlinedTextField(
-                    value = username,
-                    onValueChange = { username = it; errorMsg = null },
-                    label = { Text(if (isVi) "Tên đăng nhập" else "Username") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth().testTag("admin_login_username")
-                )
-                OutlinedTextField(
-                    value = password,
-                    onValueChange = { password = it; errorMsg = null },
-                    label = { Text(if (isVi) "Mật khẩu" else "Password") },
-                    visualTransformation = PasswordVisualTransformation(),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth().testTag("admin_login_password")
-                )
-                errorMsg?.let { Text(it, color = BlunderRed, fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = { onUnlock(username, password) { err -> errorMsg = err } },
-                colors = ButtonDefaults.buttonColors(containerColor = ChampGold, contentColor = Color(0xFF1A1405)),
-                modifier = Modifier.testTag("admin_login_submit")
-            ) {
-                Text(if (isVi) "Mở khóa" else "Unlock", fontWeight = FontWeight.Bold)
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text(if (isVi) "Hủy" else "Cancel") }
-        }
-    )
 }
 
 @Composable

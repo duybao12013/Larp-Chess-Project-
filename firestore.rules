@@ -24,10 +24,8 @@ service cloud.firestore {
     }
 
     function isAdmin() {
-      return isSignedIn() && (
-        (request.auth.token.email_verified == true && request.auth.token.email == 'cfghh7882@gmail.com') ||
-        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
-      );
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid));
     }
 
     function isValidTimestamp(ts) {
@@ -92,6 +90,9 @@ service cloud.firestore {
       return data.userId is string && data.userId.size() <= 128 &&
              data.username is string && data.username.size() >= 3 && data.username.size() <= 20 &&
              data.username.matches('^[a-zA-Z0-9_]+$') &&
+             (!('authEmail' in data) ||
+              (data.authEmail is string &&
+               data.authEmail.matches('^[a-z0-9_]{3,20}@accounts\\.larpchess\\.invalid$'))) &&
              isValidTimestamp(data.createdAt);
     }
 
@@ -256,7 +257,7 @@ service cloud.firestore {
 
     // Username uniqueness reservation
     match /usernames/{usernameLower} {
-      allow get: if isSignedIn() && isValidId(usernameLower);
+      allow get: if isValidId(usernameLower);
       allow list: if false;
       allow create: if isSignedIn() && isValidId(usernameLower) &&
                        usernameLower.matches('^[a-z0-9_]+$') &&
@@ -264,7 +265,7 @@ service cloud.firestore {
                        incoming().userId == request.auth.uid &&
                        incoming().username.lower() == usernameLower &&
                        incoming().keys().hasAll(['userId', 'username', 'createdAt']) &&
-                       incoming().keys().hasOnly(['userId', 'username', 'createdAt']) &&
+                       incoming().keys().hasOnly(['userId', 'username', 'authEmail', 'createdAt']) &&
                        isValidUsernameLock(incoming());
       allow update: if false;
       allow delete: if isSignedIn() && isValidId(usernameLower) && (existing().userId == request.auth.uid || isAdmin());

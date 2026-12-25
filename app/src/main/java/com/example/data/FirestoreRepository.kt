@@ -34,14 +34,17 @@ class FirestoreRepository(private val db: FirebaseFirestore) {
 
     private fun requireUserId(): String =
         auth.currentUser?.uid
-            ?: throw IllegalStateException("Please sign in with Google first.")
+            ?: throw IllegalStateException("Please sign in first.")
 
     fun currentUserId(): String? = auth.currentUser?.uid
 
-    fun isCurrentUserAdmin(): Boolean {
-        val user = auth.currentUser ?: return false
-        return user.isEmailVerified && user.email.equals(ADMIN_EMAIL, ignoreCase = true)
+    suspend fun isCurrentUserAdmin(): Boolean {
+        val uid = auth.currentUser?.uid ?: return false
+        return db.collection("admins").document(uid).get().await().exists()
     }
+
+    fun observeAdminStatus(uid: String): Flow<Boolean> =
+        db.collection("admins").document(uid).snapshots().map { it.exists() }
 
     // --- User Profile & Username ---
 
@@ -177,14 +180,15 @@ class FirestoreRepository(private val db: FirebaseFirestore) {
                     }
                 }
                 if (!lockSnap.exists()) {
-                    tx.set(
-                        lockRef,
-                        mapOf(
-                            "userId" to uid,
-                            "username" to clean,
-                            "createdAt" to FieldValue.serverTimestamp()
-                        )
+                    val payload = mutableMapOf<String, Any>(
+                        "userId" to uid,
+                        "username" to clean,
+                        "createdAt" to FieldValue.serverTimestamp()
                     )
+                    auth.currentUser?.email
+                        ?.takeIf { it.endsWith("@$USER_AUTH_DOMAIN", ignoreCase = true) }
+                        ?.let { payload["authEmail"] = it }
+                    tx.set(lockRef, payload)
                 }
                 tx.update(
                     db.collection("users").document(uid),

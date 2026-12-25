@@ -193,7 +193,7 @@ fun StoreScreen(
                             colors = ButtonDefaults.buttonColors(containerColor = accent),
                             modifier = Modifier.fillMaxWidth().height(48.dp)
                         ) {
-                            Text(strings.signInWithGoogle, fontWeight = FontWeight.Bold)
+                            Text(strings.signIn, fontWeight = FontWeight.Bold)
                         }
                     } else {
                         OutlinedTextField(
@@ -329,13 +329,9 @@ fun StoreScreen(
 fun AdminConsoleScreen(
     strings: LarpStrings,
     isAdmin: Boolean,
-    isCloudAdmin: Boolean = isAdmin,
-    isLocalAdminUnlocked: Boolean = false,
     globalTrial: GlobalTrialConfig? = null,
     codes: List<PremiumCode>,
     repo: FirestoreRepository,
-    onRequireGoogleSignIn: () -> Unit = {},
-    onLockAdmin: () -> Unit = {},
     onShowMessage: (String) -> Unit,
     onBack: () -> Unit
 ) {
@@ -368,13 +364,6 @@ fun AdminConsoleScreen(
                 Icon(Icons.Rounded.AdminPanelSettings, contentDescription = null, tint = accent)
                 Spacer(Modifier.width(8.dp))
                 Text(strings.adminConsole, style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f))
-                if (isLocalAdminUnlocked) {
-                    OutlinedButton(onClick = onLockAdmin, shape = RoundedCornerShape(10.dp)) {
-                        Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text(if (strings.isVi) "Khóa" else "Lock")
-                    }
-                }
             }
         }
 
@@ -382,7 +371,7 @@ fun AdminConsoleScreen(
             item {
                 Surface(shape = RoundedCornerShape(16.dp), color = BlunderRed.copy(alpha = 0.16f), modifier = Modifier.fillMaxWidth()) {
                     Text(
-                        text = if (strings.isVi) "Chỉ tài khoản Admin mới có quyền truy cập." else "Unlock via Admin username/password or sign in with Google Admin to manage Premium codes.",
+                        text = if (strings.isVi) "Chỉ tài khoản có UID trong danh sách Admin mới có quyền truy cập." else "Only accounts allowlisted by Firebase UID can access Admin features.",
                         color = BlunderRed,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(18.dp)
@@ -390,38 +379,6 @@ fun AdminConsoleScreen(
                 }
             }
             return@LazyColumn
-        }
-
-        if (!isCloudAdmin) {
-            item {
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = ChampGold.copy(alpha = 0.14f),
-                    border = BorderStroke(1.dp, ChampGold.copy(alpha = 0.45f)),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(
-                            text = if (strings.isVi) {
-                                "Đã mở khóa Admin cục bộ. Để tạo hoặc thu hồi mã trên đám mây, vui lòng đăng nhập Google Admin."
-                            } else {
-                                "Unlocked via local Admin password. Sign in with the Google Admin account to sync live cloud codes."
-                            },
-                            color = ChampGold,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 13.sp
-                        )
-                        Button(
-                            onClick = onRequireGoogleSignIn,
-                            colors = ButtonDefaults.buttonColors(containerColor = ChampGold, contentColor = Color(0xFF1A1405)),
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.fillMaxWidth().height(48.dp)
-                        ) {
-                            Text(strings.signInWithGoogle, fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
-            }
         }
 
         // Global Free Trial Premium Tool (Admin opens Premium for any time or until turned off)
@@ -446,7 +403,7 @@ fun AdminConsoleScreen(
                             else "Free Premium enabled: ${cfg.remainingLabel(false)}"
                         )
                     }.onFailure {
-                        onShowMessage(it.localizedMessage ?: "Failed to start trial (Google Admin required)")
+                        onShowMessage(it.localizedMessage ?: "Failed to start trial (Firebase Admin required)")
                     }
                 }
             }
@@ -483,7 +440,7 @@ fun AdminConsoleScreen(
                             onCheckedChange = { wantOn ->
                                 if (wantOn) applyStartTrial() else applyStopTrial()
                             },
-                            enabled = !updatingTrial && isCloudAdmin,
+                            enabled = !updatingTrial && isAdmin,
                             colors = SwitchDefaults.colors(
                                 checkedThumbColor = Color(0xFF041C19),
                                 checkedTrackColor = BrilliantTeal
@@ -583,7 +540,7 @@ fun AdminConsoleScreen(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                         Button(
                             onClick = applyStartTrial,
-                            enabled = !updatingTrial && isCloudAdmin,
+                            enabled = !updatingTrial && isAdmin,
                             colors = ButtonDefaults.buttonColors(containerColor = ChampGold, contentColor = Color(0xFF1A1405)),
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.weight(1f).height(48.dp).testTag("admin_start_trial_button")
@@ -599,7 +556,7 @@ fun AdminConsoleScreen(
                         if (isTrialActive) {
                             OutlinedButton(
                                 onClick = applyStopTrial,
-                                enabled = !updatingTrial && isCloudAdmin,
+                                enabled = !updatingTrial && isAdmin,
                                 shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier.height(48.dp).testTag("admin_stop_trial_button")
                             ) {

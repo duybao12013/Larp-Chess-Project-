@@ -9,7 +9,6 @@ const fs = require("node:fs");
 let testEnv;
 const PROJECT_ID = process.env.GCP_PROJECT || "demo-no-project";
 const ADMIN_UID = "admin_uid_001";
-const ADMIN_EMAIL = "cfghh7882@gmail.com";
 const ALICE_UID = "alice_123";
 const BOB_UID = "bob_456";
 
@@ -17,17 +16,11 @@ const [emulatorHost, emulatorPortStr] = (process.env.FIRESTORE_EMULATOR_HOST || 
 const emulatorPort = parseInt(emulatorPortStr, 10);
 
 function adminDb() {
-  return testEnv.authenticatedContext(ADMIN_UID, {
-    email: ADMIN_EMAIL,
-    email_verified: true,
-  }).firestore();
+  return testEnv.authenticatedContext(ADMIN_UID).firestore();
 }
 
 function spoofedAdminDb() {
-  return testEnv.authenticatedContext("spoof_uid", {
-    email: ADMIN_EMAIL,
-    email_verified: false,
-  }).firestore();
+  return testEnv.authenticatedContext("spoof_uid").firestore();
 }
 
 function userDb(uid, email = `${uid}@example.com`) {
@@ -50,7 +43,18 @@ after(async () => {
 });
 
 beforeEach(async () => {
-  if (testEnv) await testEnv.clearFirestore();
+  if (testEnv) {
+    await testEnv.clearFirestore();
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      await context.firestore().collection("admins").doc(ADMIN_UID).set({ enabled: true });
+      await context.firestore().collection("usernames").doc("alice_01").set({
+        userId: ALICE_UID,
+        username: "Alice_01",
+        authEmail: "alice_01@accounts.larpchess.invalid",
+        createdAt: new Date(Date.now() - 2000),
+      });
+    });
+  }
 });
 
 test("Unauthenticated users cannot read or write any collection", async () => {
@@ -59,6 +63,8 @@ test("Unauthenticated users cannot read or write any collection", async () => {
   await assertFails(db.collection("premiumCodes").get());
   await assertFails(db.collection("onlineMatches").where("status", "==", "WAITING").get());
   await assertFails(db.collection("publicProfiles").where("publicVisible", "==", true).get());
+  await assertSucceeds(db.collection("usernames").doc("alice_01").get());
+  await assertFails(db.collection("usernames").get());
 });
 
 test("User profile isolation and premiumUntilMillis tamper guard", async () => {
@@ -102,7 +108,7 @@ test("User profile isolation and premiumUntilMillis tamper guard", async () => {
   );
 });
 
-test("Admin email spoofing rejected; verified admin creates & revokes codes", async () => {
+test("Only a UID allowlisted in admins can create and revoke codes", async () => {
   const now = new Date(Date.now() - 2000);
   const codePayload = {
     code: "LARP-TEST-2026",
@@ -116,14 +122,14 @@ test("Admin email spoofing rejected; verified admin creates & revokes codes", as
     updatedAt: now,
   };
 
-  // Unverified spoofed admin email must fail
+  // An unallowlisted UID cannot gain admin access using auth token claims.
   await assertFails(spoofedAdminDb().collection("premiumCodes").doc("LARP-TEST-2026").set(codePayload));
 
   // Regular user cannot create or list codes
   await assertFails(userDb(ALICE_UID).collection("premiumCodes").doc("LARP-TEST-2026").set({ ...codePayload, createdByUid: ALICE_UID }));
   await assertFails(userDb(ALICE_UID).collection("premiumCodes").get());
 
-  // Verified Admin succeeds
+  // UID registered in the protected admins collection succeeds.
   await assertSucceeds(adminDb().collection("premiumCodes").doc("LARP-TEST-2026").set({ ...codePayload, createdByUid: ADMIN_UID }));
   await assertSucceeds(adminDb().collection("premiumCodes").get());
   await assertSucceeds(

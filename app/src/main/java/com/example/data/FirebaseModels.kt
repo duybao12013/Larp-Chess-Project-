@@ -12,8 +12,6 @@ import kotlinx.coroutines.CancellationException
 import org.json.JSONArray
 import org.json.JSONObject
 
-const val ADMIN_EMAIL = "cfghh7882@gmail.com"
-
 enum class OperationType(val value: String) {
     CREATE("create"),
     UPDATE("update"),

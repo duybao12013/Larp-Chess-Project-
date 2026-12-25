@@ -4,6 +4,8 @@ on:
   push:
     branches: [ main, master ]
     tags: [ 'v*' ]
+  pull_request:
+    branches: [ main, master ]
   workflow_dispatch:
 
 permissions:
@@ -41,91 +43,17 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Restore debug keystore
-        env:
-          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
+      - name: Generate debug keystore
         run: |
-          python3 - <<'PY'
-          import base64, os, subprocess
-          b64_path = 'debug.keystore.base64'
-          ks_path = 'debug.keystore'
-          restored = False
-          secret_b64 = os.environ.get('DEBUG_KEYSTORE_BASE64', '').strip()
-          if secret_b64:
-              try:
-                  decoded = base64.b64decode(secret_b64)
-                  if len(decoded) > 100:
-                      with open(ks_path, 'wb') as out:
-                          out.write(decoded)
-                      print(f'Restored {ks_path} ({len(decoded)} bytes) from DEBUG_KEYSTORE_BASE64 secret')
-                      restored = True
-              except Exception as exc:
-                  print(f'Could not decode DEBUG_KEYSTORE_BASE64 secret: {exc}')
-          if not restored and os.path.isfile(b64_path):
-              try:
-                  raw = open(b64_path, 'rb').read()
-                  decoded = base64.b64decode(raw)
-                  if len(decoded) > 100:
-                      with open(ks_path, 'wb') as out:
-                          out.write(decoded)
-                      print(f'Restored {ks_path} ({len(decoded)} bytes) from {b64_path}')
-                      restored = True
-              except Exception as exc:
-                  print(f'Could not decode {b64_path}: {exc}')
-          if not restored and not os.path.isfile(ks_path):
-              print('Generating fallback debug.keystore via keytool...')
-              subprocess.check_call([
-                  'keytool', '-genkey', '-v',
-                  '-keystore', ks_path,
-                  '-storepass', 'android',
-                  '-alias', 'androiddebugkey',
-                  '-keypass', 'android',
-                  '-keyalg', 'RSA',
-                  '-keysize', '2048',
-                  '-validity', '10000',
-                  '-dname', 'CN=Android Debug,O=Android,C=US',
-              ])
-          PY
-
-      - name: Write .env from GitHub Secrets
-        env:
-          LARP_ADMIN_USERNAME: ${{ secrets.LARP_ADMIN_USERNAME }}
-          LARP_ADMIN_PASSWORD: ${{ secrets.LARP_ADMIN_PASSWORD }}
-        run: |
-          python3 - <<'PY'
-          import os
-          def escape_prop(val: str) -> str:
-              return val.replace('\\', '\\\\').replace('\n', '\\n').replace('\r', '')
-          lines = []
-          if os.path.isfile('.env.example'):
-              with open('.env.example', 'r', encoding='utf-8') as f:
-                  lines = f.read().splitlines()
-          else:
-              lines = [
-                  'LARP_ADMIN_USERNAME=YOUR_SECRET_ADMIN_USERNAME',
-                  'LARP_ADMIN_PASSWORD=YOUR_SECRET_ADMIN_PASSWORD',
-              ]
-          u = os.environ.get('LARP_ADMIN_USERNAME', '')
-          p = os.environ.get('LARP_ADMIN_PASSWORD', '')
-          out = []
-          saw_u = saw_p = False
-          for line in lines:
-              if line.startswith('LARP_ADMIN_USERNAME='):
-                  saw_u = True
-                  out.append('LARP_ADMIN_USERNAME=' + (escape_prop(u) if u else line.split('=', 1)[1]))
-              elif line.startswith('LARP_ADMIN_PASSWORD='):
-                  saw_p = True
-                  out.append('LARP_ADMIN_PASSWORD=' + (escape_prop(p) if p else line.split('=', 1)[1]))
-              else:
-                  out.append(line)
-          if not saw_u:
-              out.append('LARP_ADMIN_USERNAME=' + (escape_prop(u) if u else 'YOUR_SECRET_ADMIN_USERNAME'))
-          if not saw_p:
-              out.append('LARP_ADMIN_PASSWORD=' + (escape_prop(p) if p else 'YOUR_SECRET_ADMIN_PASSWORD'))
-          with open('.env', 'w', encoding='utf-8') as f:
-              f.write('\n'.join(out) + '\n')
-          print(f'Wrote .env (username from secret: {bool(u)}, password from secret: {bool(p)})')
-          PY
+          keytool -genkeypair -v \
+            -keystore debug.keystore \
+            -storepass android \
+            -alias androiddebugkey \
+            -keypass android \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US"
 
       - name: Accept Android SDK licenses & install API 37
         run: |
