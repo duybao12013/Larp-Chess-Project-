@@ -111,7 +111,7 @@ jobs:
           sed -i 's/\r$//' gradlew
           chmod +x gradlew
           set +e
-          ./gradlew :app:assembleDebug \
+          ./gradlew :app:assembleDebug :app:testDebugUnitTest \
             --no-daemon \
             --no-configuration-cache \
             --stacktrace \
