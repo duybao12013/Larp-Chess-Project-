@@ -24,6 +24,8 @@ jobs:
           java-version: '21'
 
       - name: Check project files
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
           echo "Runner ANDROID_HOME=${ANDROID_HOME:-<unset>} ANDROID_SDK_ROOT=${ANDROID_SDK_ROOT:-<unset>}"
           java -version
@@ -37,14 +39,31 @@ jobs:
             echo "::error::Missing gradle/wrapper/gradle-wrapper.jar in repository."
             exit 1
           fi
-          if [ ! -f app/google-services.json ]; then
-            echo "::error::Missing app/google-services.json! Without it, the APK crashes on startup (Default FirebaseApp is not initialized)."
-            exit 1
-          fi
           python3 - <<'PY'
-          import json, sys
-          with open('app/google-services.json', 'r', encoding='utf-8') as f:
-              data = json.load(f)
+          import base64, json, os, sys
+          gs_path = 'app/google-services.json'
+          if not os.path.isfile(gs_path):
+              raw_secret = os.environ.get('GOOGLE_SERVICES_JSON', '').strip()
+              if not raw_secret:
+                  print('::error::Missing app/google-services.json AND GOOGLE_SERVICES_JSON secret! Add GOOGLE_SERVICES_JSON in GitHub Settings -> Secrets and variables -> Actions, then re-run.')
+                  sys.exit(1)
+              content = raw_secret
+              if not content.lstrip().startswith('{'):
+                  try:
+                      content = base64.b64decode(raw_secret).decode('utf-8')
+                  except Exception as exc:
+                      print(f'::error::GOOGLE_SERVICES_JSON secret is neither valid JSON nor valid Base64: {exc}')
+                      sys.exit(1)
+              os.makedirs('app', exist_ok=True)
+              with open(gs_path, 'w', encoding='utf-8') as out:
+                  out.write(content)
+              print(f'Restored {gs_path} ({len(content)} chars) from GOOGLE_SERVICES_JSON secret')
+          try:
+              with open(gs_path, 'r', encoding='utf-8') as f:
+                  data = json.load(f)
+          except Exception as exc:
+              print(f'::error::app/google-services.json is not valid JSON: {exc}')
+              sys.exit(1)
           pid = data.get('project_info', {}).get('project_id', '')
           pkgs = [c.get('client_info', {}).get('android_client_info', {}).get('package_name', '') for c in data.get('client', [])]
           if not pid or 'remixed-project-id' in pid:
@@ -287,7 +306,7 @@ jobs:
           elif [ -n "$VERSION" ]; then
             VERSION="v${VERSION}"
           else
-            VERSION="v1.2"
+            VERSION="v1.3"
           fi
           SAFE_VERSION="$(echo "$VERSION" | tr '/ ' '--')"
           OUT_FILE="LarpChess-${SAFE_VERSION}.apk"
@@ -308,7 +327,14 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.RELEASE_TAG }}
-          name: LarpChess ${{ env.RELEASE_TAG }}
+          name: "LarpChess ${{ env.RELEASE_TAG }} — Crashes fix Alien Pack"
+          body: |
+            Crashes fix Alien Pack
+
+            - Fixed startup crash when Firebase config wasn't restored in APK builds (`GOOGLE_SERVICES_JSON` secret + automatic initialization guard + Last Crash Log screen)
+            - Restored and fixed Alien Pack / sound playback (dedicated voice & win fanfare channel, async `MediaPlayer` fallback, online opponent audio cues)
+            - User:Pass accounts with Recovery Email & Forgot Password
+            - Standalone Secret Admin unlock without requiring Gmail
           files: ${{ env.APK_FILE }}
           generate_release_notes: true
           make_latest: true
