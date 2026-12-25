@@ -68,6 +68,7 @@ data class UserProfile(
     val usernameLower: String = "",
     val displayName: String = "",
     val email: String = "",
+    val emailVerified: Boolean = false,
     val rapidRating: Long = 1200L,
     val blitzRating: Long = 1000L,
     val bulletRating: Long = 900L,

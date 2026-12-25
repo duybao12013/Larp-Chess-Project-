@@ -178,12 +178,56 @@ jobs:
             echo "Warning: Android SDK directory not found"
           fi
 
-      - name: Build Debug APK
+      - name: Prepare release signing (optional)
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          python3 - <<'PY'
+          import base64, os
+          ks_b64 = os.environ.get('RELEASE_KEYSTORE_BASE64', '').strip()
+          sp = os.environ.get('STORE_PASSWORD', '')
+          kp = os.environ.get('KEY_PASSWORD', '')
+          github_env = os.environ['GITHUB_ENV']
+          use_release = False
+          if ks_b64 and sp and kp:
+              try:
+                  decoded = base64.b64decode(ks_b64)
+                  if len(decoded) > 100:
+                      ks_path = os.path.abspath('my-upload-key.jks')
+                      with open(ks_path, 'wb') as out:
+                          out.write(decoded)
+                      print(f'Prepared release keystore ({len(decoded)} bytes) at {ks_path}')
+                      with open(github_env, 'a', encoding='utf-8') as f:
+                          f.write(f'KEYSTORE_PATH={ks_path}\n')
+                          f.write('BUILD_TYPE=release\n')
+                      use_release = True
+                  else:
+                      print('RELEASE_KEYSTORE_BASE64 decoded too small; falling back to debug APK.')
+              except Exception as exc:
+                  print(f'Could not decode RELEASE_KEYSTORE_BASE64: {exc}; falling back to debug APK.')
+          if not use_release:
+              print('No complete release keystore secrets set; building debug APK.')
+              with open(github_env, 'a', encoding='utf-8') as f:
+                  f.write('BUILD_TYPE=debug\n')
+          PY
+
+      - name: Build APK
+        env:
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           sed -i 's/\r$//' gradlew
           chmod +x gradlew
+          if [ "${BUILD_TYPE:-debug}" = "release" ]; then
+            GRADLE_TASK=":app:assembleRelease"
+          else
+            GRADLE_TASK=":app:assembleDebug"
+          fi
+          echo "Running Gradle task: $GRADLE_TASK"
           set +e
-          ./gradlew :app:assembleDebug \
+          ./gradlew "$GRADLE_TASK" \
             --no-daemon \
             --no-configuration-cache \
             --stacktrace \
@@ -209,18 +253,23 @@ jobs:
 
       - name: Rename APK output
         run: |
-          if [ ! -f app/build/outputs/apk/debug/app-debug.apk ]; then
-            echo "::error::Expected APK not found at app/build/outputs/apk/debug/app-debug.apk"
+          if [ "${BUILD_TYPE:-debug}" = "release" ]; then
+            SRC_APK="app/build/outputs/apk/release/app-release.apk"
+          else
+            SRC_APK="app/build/outputs/apk/debug/app-debug.apk"
+          fi
+          if [ ! -f "$SRC_APK" ]; then
+            echo "::error::Expected APK not found at $SRC_APK"
             ls -laR app/build/outputs/apk/ || true
             exit 1
           fi
-          VERSION="${GITHUB_REF_NAME:-1.0}"
+          VERSION="${GITHUB_REF_NAME:-v1.2}"
           if [[ "$GITHUB_REF" != refs/tags/* ]]; then
-            VERSION="v1.0"
+            VERSION="v1.2"
           fi
           SAFE_VERSION="$(echo "$VERSION" | tr '/ ' '--')"
           OUT_FILE="LarpChess-${SAFE_VERSION}.apk"
-          cp app/build/outputs/apk/debug/app-debug.apk "$OUT_FILE"
+          cp "$SRC_APK" "$OUT_FILE"
           ls -lh "$OUT_FILE"
           echo "APK_FILE=$OUT_FILE" >> "$GITHUB_ENV"
 

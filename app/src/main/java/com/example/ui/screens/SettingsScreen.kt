@@ -50,11 +50,16 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.MailOutline
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.UploadFile
+import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material.icons.rounded.WorkspacePremium
+import com.example.BuildConfig
+import com.example.data.AccountAuthHelper
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -149,6 +154,11 @@ fun SettingsScreen(
     onClearCustomIcon: () -> Unit = {},
     onUnlockSecretAdmin: (String, String, (Boolean, String?) -> Unit) -> Unit = { _, _, _ -> },
     onLockLocalAdmin: () -> Unit = {},
+    currentAuthEmail: String = "",
+    isEmailVerified: Boolean = false,
+    onLinkRecoveryEmail: (String, (Boolean, String) -> Unit) -> Unit = { _, _ -> },
+    onRefreshRecoveryEmail: ((Boolean, String) -> Unit) -> Unit = { _ -> },
+    onSendResetEmail: (String, (Boolean, String) -> Unit) -> Unit = { _, _ -> },
     feedback: ChessFeedback? = null
 ) {
     val accent = MaterialTheme.colorScheme.primary
@@ -164,7 +174,13 @@ fun SettingsScreen(
     var showLangPicker by remember { mutableStateOf(false) }
     var showAvatarPicker by remember { mutableStateOf(false) }
     var showAdminLoginDialog by remember { mutableStateOf(false) }
+    var showRecoveryEmailDialog by remember { mutableStateOf(false) }
     var aboutTapCount by remember { mutableStateOf(0) }
+    val displayEmail = remember(currentAuthEmail, cloudProfile?.email) {
+        val candidate = currentAuthEmail.ifBlank { cloudProfile?.email ?: "" }
+        if (AccountAuthHelper.isSyntheticEmail(candidate)) "" else candidate
+    }
+    val emailVerified = isEmailVerified || (cloudProfile?.emailVerified == true && displayEmail.isNotBlank())
 
     val moveAudioPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) onImportMoveSound(uri)
@@ -298,7 +314,9 @@ fun SettingsScreen(
                                 when {
                                     hasPersonalPro -> "PRO • ${cloudProfile?.premiumDaysRemaining() ?: 0} ${strings.daysLeft}"
                                     isGlobalTrialActive -> if (strings.isVi) "FREE TRIAL ĐANG MỞ" else "FREE TRIAL ACTIVE"
-                                    else -> cloudProfile?.email ?: ""
+                                    displayEmail.isNotBlank() && emailVerified -> "$displayEmail ✓"
+                                    displayEmail.isNotBlank() -> if (strings.isVi) "Chờ xác minh: $displayEmail" else "Verify: $displayEmail"
+                                    else -> if (strings.isVi) "Thêm email khôi phục trong Cài đặt" else "Add recovery email below"
                                 }
                             } else strings.guestSubtitle,
                             style = MaterialTheme.typography.bodyMedium,
@@ -373,6 +391,21 @@ fun SettingsScreen(
                     subtitle = strings.historyStatsSub,
                     onClick = onOpenStats
                 )
+                if (isSignedIn) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    SettingsNavRow(
+                        icon = if (emailVerified) Icons.Rounded.Verified else Icons.Rounded.MailOutline,
+                        iconTint = if (emailVerified) NeonGreen else ChampGold,
+                        title = if (strings.isVi) "Email khôi phục & Quên mật khẩu" else "Recovery Email & Password Reset",
+                        subtitle = when {
+                            displayEmail.isNotBlank() && emailVerified -> if (strings.isVi) "Đã xác minh: $displayEmail" else "Verified: $displayEmail"
+                            displayEmail.isNotBlank() -> if (strings.isVi) "Chờ xác minh: $displayEmail" else "Pending verification: $displayEmail"
+                            else -> if (strings.isVi) "Thêm email để khôi phục khi quên mật khẩu" else "Link a custom email for password recovery"
+                        },
+                        onClick = { showRecoveryEmailDialog = true },
+                        modifier = Modifier.testTag("settings_recovery_email_row")
+                    )
+                }
                 if (isAdmin) {
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     SettingsNavRow(
@@ -674,7 +707,7 @@ fun SettingsScreen(
                     icon = Icons.Rounded.Info,
                     iconTint = ElectricBlue,
                     title = strings.about,
-                    subtitle = "v1.0.0 • LarpChess.com",
+                    subtitle = "v${BuildConfig.VERSION_NAME} • LarpChess.com",
                     onClick = {
                         aboutTapCount += 1
                         if (aboutTapCount >= 7) {
@@ -860,6 +893,18 @@ fun SettingsScreen(
                 }
             },
             onDismiss = { showAdminLoginDialog = false }
+        )
+    }
+
+    if (showRecoveryEmailDialog) {
+        RecoveryEmailDialog(
+            isVi = strings.isVi,
+            currentEmail = displayEmail,
+            isVerified = emailVerified,
+            onSendVerification = onLinkRecoveryEmail,
+            onRefreshStatus = onRefreshRecoveryEmail,
+            onSendPasswordReset = onSendResetEmail,
+            onDismiss = { showRecoveryEmailDialog = false }
         )
     }
 }
@@ -1084,6 +1129,113 @@ private fun SecretAdminLoginDialog(
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text(if (isVi) "Hủy" else "Cancel") }
+        }
+    )
+}
+
+@Composable
+private fun RecoveryEmailDialog(
+    isVi: Boolean,
+    currentEmail: String,
+    isVerified: Boolean,
+    onSendVerification: (String, (Boolean, String) -> Unit) -> Unit,
+    onRefreshStatus: ((Boolean, String) -> Unit) -> Unit,
+    onSendPasswordReset: (String, (Boolean, String) -> Unit) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var emailInput by remember(currentEmail) { mutableStateOf(currentEmail) }
+    var busy by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = {
+            Icon(
+                imageVector = if (isVerified) Icons.Rounded.Verified else Icons.Rounded.MailOutline,
+                contentDescription = null,
+                tint = if (isVerified) NeonGreen else ChampGold
+            )
+        },
+        title = {
+            Text(if (isVi) "Email khôi phục mật khẩu" else "Recovery Email")
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = if (isVi) {
+                        "Thêm email riêng và nhấn xác minh. Sau khi xác minh, bạn có thể dùng email này để đăng nhập hoặc đặt lại mật khẩu khi quên."
+                    } else {
+                        "Add a custom email and verify the link sent to your inbox. Once verified, you can use it for Forgot Password resets and sign-in."
+                    },
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedTextField(
+                    value = emailInput,
+                    onValueChange = { emailInput = it.trim().take(120); status = null },
+                    label = { Text(if (isVi) "Email khôi phục" else "Custom email") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("recovery_email_input")
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(
+                        onClick = {
+                            busy = true
+                            onRefreshStatus { ok, msg ->
+                                busy = false
+                                status = ok to msg
+                            }
+                        },
+                        enabled = !busy,
+                        modifier = Modifier.weight(1f).testTag("recovery_email_refresh")
+                    ) {
+                        Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(if (isVi) "Kiểm tra" else "Refresh", fontSize = 12.sp)
+                    }
+                    if (isVerified && currentEmail.isNotBlank()) {
+                        OutlinedButton(
+                            onClick = {
+                                busy = true
+                                onSendPasswordReset(currentEmail) { ok, msg ->
+                                    busy = false
+                                    status = ok to msg
+                                }
+                            },
+                            enabled = !busy,
+                            modifier = Modifier.weight(1f).testTag("recovery_send_reset")
+                        ) {
+                            Text(if (isVi) "Đặt lại MK" else "Reset Pass", fontSize = 12.sp)
+                        }
+                    }
+                }
+                status?.let { (ok, msg) ->
+                    Text(
+                        text = msg,
+                        color = if (ok) NeonGreen else BlunderRed,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    busy = true
+                    onSendVerification(emailInput) { ok, msg ->
+                        busy = false
+                        status = ok to msg
+                    }
+                },
+                enabled = !busy && emailInput.contains("@"),
+                modifier = Modifier.testTag("recovery_email_send")
+            ) {
+                Text(if (isVi) "Gửi xác minh" else "Send Verification", fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(if (isVi) "Đóng" else "Close") }
         }
     )
 }

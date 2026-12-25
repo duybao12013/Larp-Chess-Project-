@@ -19,3 +19,5 @@ debug.keystore
 .android-preview/
 .build-outputs/
 *-debug.log
+my-upload-key.jks
+*.jks

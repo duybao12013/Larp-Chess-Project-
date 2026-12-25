@@ -32,15 +32,46 @@ class FirestoreRepository(private val db: FirebaseFirestore) {
 
     private val auth = Firebase.auth
 
+    private var cachedAdminUid: String? = null
+    private var cachedAdminUidResult: Boolean = false
+
     private fun requireUserId(): String =
         auth.currentUser?.uid
-            ?: throw IllegalStateException("Please sign in with Google first.")
+            ?: throw IllegalStateException("Please sign in first.")
 
     fun currentUserId(): String? = auth.currentUser?.uid
 
     fun isCurrentUserAdmin(): Boolean {
         val user = auth.currentUser ?: return false
+        if (cachedAdminUid == user.uid && cachedAdminUidResult) return true
         return user.isEmailVerified && user.email.equals(ADMIN_EMAIL, ignoreCase = true)
+    }
+
+    suspend fun checkIsAdminUid(uid: String): Boolean {
+        if (uid.isBlank()) {
+            cachedAdminUid = null
+            cachedAdminUidResult = false
+            return false
+        }
+        val user = auth.currentUser
+        if (user != null && user.uid == uid && user.isEmailVerified && user.email.equals(ADMIN_EMAIL, ignoreCase = true)) {
+            cachedAdminUid = uid
+            cachedAdminUidResult = true
+            return true
+        }
+        return try {
+            val snap = db.collection("admins").document(uid).get().await()
+            val ok = snap.exists()
+            cachedAdminUid = uid
+            cachedAdminUidResult = ok
+            ok
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            cachedAdminUid = uid
+            cachedAdminUidResult = false
+            false
+        }
     }
 
     // --- User Profile & Username ---
@@ -79,21 +110,30 @@ class FirestoreRepository(private val db: FirebaseFirestore) {
                 val existing = snap.toObject(UserProfile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
                 if (existing != null) return Result.success(existing)
             }
-            val cleanBase = displayNameHint.replace(Regex("[^a-zA-Z0-9_]"), "")
-                .take(12)
-                .ifBlank { "Player" }
-            val username = "${cleanBase}_${uid.take(4).lowercase()}"
-                .replace(Regex("[^a-zA-Z0-9_]"), "")
-                .take(20)
-                .padEnd(4, 'x')
+            val username = if (AccountAuthHelper.isValidUsername(displayNameHint.trim())) {
+                displayNameHint.trim()
+            } else {
+                val cleanBase = displayNameHint.replace(Regex("[^a-zA-Z0-9_]"), "")
+                    .take(12)
+                    .ifBlank { "Player" }
+                "${cleanBase}_${uid.take(4).lowercase()}"
+                    .replace(Regex("[^a-zA-Z0-9_]"), "")
+                    .take(20)
+                    .padEnd(4, 'x')
+            }
             val lower = username.lowercase()
-            val email = auth.currentUser?.email ?: ""
+            val rawAuthEmail = auth.currentUser?.email
+            val realEmail = if (!rawAuthEmail.isNullOrBlank() && !AccountAuthHelper.isSyntheticEmail(rawAuthEmail)) {
+                rawAuthEmail.take(120)
+            } else ""
+            val emailVerified = realEmail.isNotBlank() && auth.currentUser?.isEmailVerified == true
             val payload = mapOf(
                 "userId" to uid,
                 "username" to username,
                 "usernameLower" to lower,
                 "displayName" to displayNameHint.take(50).ifBlank { username },
-                "email" to email.take(120),
+                "email" to realEmail,
+                "emailVerified" to emailVerified,
                 "rapidRating" to 700L,
                 "blitzRating" to 700L,
                 "bulletRating" to 700L,
@@ -209,6 +249,29 @@ class FirestoreRepository(private val db: FirebaseFirestore) {
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateRecoveryEmailState(email: String, verified: Boolean): Result<Unit> {
+        val uid = try { requireUserId() } catch (e: Exception) { return Result.failure(e) }
+        val cleanEmail = if (AccountAuthHelper.isSyntheticEmail(email)) "" else email.trim().lowercase().take(120)
+        val path = "users/$uid"
+        return try {
+            db.collection("users").document(uid)
+                .update(
+                    mapOf(
+                        "email" to cleanEmail,
+                        "emailVerified" to (verified && cleanEmail.isNotBlank()),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                .await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
             Result.failure(e)
         }
     }

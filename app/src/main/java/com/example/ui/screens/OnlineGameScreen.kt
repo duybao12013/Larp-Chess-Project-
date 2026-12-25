@@ -90,13 +90,54 @@ fun OnlineGameScreen(
     var legalTargets by remember { mutableStateOf<Set<Square>>(emptySet()) }
     var flipped by remember { mutableStateOf(false) }
     var settledOutcome by remember(matchId) { mutableStateOf<OnlineEloOutcome?>(null) }
+    var lastObservedMoveCount by remember(matchId) { mutableStateOf(-1) }
+    var lastObservedStatus by remember(matchId) { mutableStateOf("") }
 
     val m = match
     LaunchedEffect(m?.whiteUid) {
         if (m != null && m.whiteUid != currentUid) flipped = true
     }
-    LaunchedEffect(m?.docId, m?.status) {
-        if (m != null && m.status == "FINISHED" && m.guestUid.isNotBlank() && m.resultReason != "CANCELLED") {
+    LaunchedEffect(m?.docId, m?.movesUci, m?.status) {
+        if (m == null) return@LaunchedEffect
+        val moveList = if (m.movesUci.isBlank()) emptyList() else m.movesUci.trim().split(" ").filter { it.isNotBlank() }
+        val prevMoves = lastObservedMoveCount
+        val prevStatus = lastObservedStatus
+        lastObservedMoveCount = moveList.size
+        lastObservedStatus = m.status
+
+        if (prevStatus == "WAITING" && m.status == "ACTIVE") {
+            feedback.playEffect(SfxType.GAME_START, prefs.soundEnabled, prefs.vibrationEnabled)
+        } else if (prevMoves >= 0 && moveList.size > prevMoves && m.status == "ACTIVE") {
+            val isMyTurnNow = (m.turn == "WHITE" && m.whiteUid == currentUid) || (m.turn == "BLACK" && m.guestUid == currentUid)
+            if (isMyTurnNow) {
+                val parsed = ChessEngine.fromFen(m.fen)
+                val st = ChessEngine.gameStatus(parsed)
+                feedback.playMove(
+                    soundEnabled = prefs.soundEnabled,
+                    vibrationEnabled = prefs.vibrationEnabled,
+                    isCapture = false,
+                    isCheck = st == GameStatus.CHECK || st.isGameOver,
+                    isOpponent = true,
+                    customMoveSoundPath = if (allowCustomSounds) prefs.customMoveSoundPath else "",
+                    useWittyAlienMove = activeStylePack == LarpStylePack.WITTY_ALIEN && prefs.wittySoundEnabled
+                )
+            }
+        }
+        if (prevStatus.isNotBlank() && prevStatus != "FINISHED" && m.status == "FINISHED" && m.resultReason != "CANCELLED") {
+            val iWon = m.winnerUid == currentUid
+            if (iWon) {
+                feedback.playWin(
+                    soundEnabled = prefs.soundEnabled,
+                    vibrationEnabled = prefs.vibrationEnabled,
+                    customWinSoundPath = if (allowCustomSounds) prefs.customWinSoundPath else "",
+                    useWittyAlienWin = activeStylePack == LarpStylePack.WITTY_ALIEN && prefs.wittySoundEnabled
+                )
+            } else {
+                val endSfx = if (m.winnerUid.isBlank()) SfxType.GAME_DRAW else SfxType.GAME_LOSE
+                feedback.playEffect(endSfx, prefs.soundEnabled, prefs.vibrationEnabled)
+            }
+        }
+        if (m.status == "FINISHED" && m.guestUid.isNotBlank() && m.resultReason != "CANCELLED") {
             onMatchFinished(m) { settledOutcome = it }
         }
     }

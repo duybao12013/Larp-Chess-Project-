@@ -9,6 +9,7 @@ import com.example.chess.GameAnalysisResult
 import com.example.chess.OnlineEloOutcome
 import com.example.chess.StartingSkillTier
 import com.example.data.AccentPalette
+import com.example.data.AccountAuthHelper
 import com.example.data.AppLanguage
 import com.example.data.AppPreferences
 import com.example.data.BoardTheme
@@ -71,7 +72,7 @@ sealed interface AppRoute {
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
-class LarpChessViewModel @JvmOverloads constructor(
+class LarpChessViewModel(
     application: Application
 ) : AndroidViewModel(application) {
 
@@ -171,6 +172,9 @@ class LarpChessViewModel @JvmOverloads constructor(
     private val _localAdminUnlocked = MutableStateFlow(false)
     val localAdminUnlocked: StateFlow<Boolean> = _localAdminUnlocked.asStateFlow()
 
+    private val _isCloudAdminState = MutableStateFlow(firestoreRepo.isCurrentUserAdmin())
+    val isCloudAdminState: StateFlow<Boolean> = _isCloudAdminState.asStateFlow()
+
     private val _snackbar = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val snackbar = _snackbar.asSharedFlow()
 
@@ -178,21 +182,87 @@ class LarpChessViewModel @JvmOverloads constructor(
         _firebaseUser.value = user
         if (user != null) {
             viewModelScope.launch {
+                val adminOk = firestoreRepo.checkIsAdminUid(user.uid)
+                _isCloudAdminState.value = adminOk
                 val res = firestoreRepo.ensureUserProfileExists(user.displayName ?: "Player")
                 res.onSuccess { profile ->
                     if (!profile.startingTierChosen && profile.onlineGamesPlayed == 0L) {
                         _showSkillTierDialog.value = true
                     }
+                    if (!AccountAuthHelper.isSyntheticEmail(user.email) &&
+                        (profile.email != (user.email ?: "") || profile.emailVerified != user.isEmailVerified)
+                    ) {
+                        firestoreRepo.updateRecoveryEmailState(user.email ?: "", user.isEmailVerified)
+                    }
                 }.onFailure { err ->
                     _snackbar.emit(err.localizedMessage ?: "Profile sync issue")
                 }
             }
+        } else {
+            _isCloudAdminState.value = false
         }
     }
 
-    fun isCloudAdmin(): Boolean = firestoreRepo.isCurrentUserAdmin()
+    fun isCloudAdmin(): Boolean = _isCloudAdminState.value || firestoreRepo.isCurrentUserAdmin()
 
     fun isAdmin(): Boolean = isCloudAdmin() || _localAdminUnlocked.value
+
+    fun linkRecoveryEmail(email: String, onDone: (Boolean, String) -> Unit) {
+        val isVi = preferences.value.language == AppLanguage.VIETNAMESE
+        viewModelScope.launch {
+            val res = AccountAuthHelper.linkRecoveryEmail(email)
+            res.onSuccess {
+                firestoreRepo.updateRecoveryEmailState(email, verified = false)
+                onDone(
+                    true,
+                    if (isVi) {
+                        "Đã gửi liên kết xác minh tới ${email.trim()}. Mở hộp thư bấm xác nhận rồi quay lại nhấn Kiểm tra!"
+                    } else {
+                        "Verification link sent to ${email.trim()}. Confirm in your inbox, then tap Refresh!"
+                    }
+                )
+            }.onFailure { err ->
+                onDone(false, AccountAuthHelper.friendlyAuthError(err, isVi))
+            }
+        }
+    }
+
+    fun refreshRecoveryEmailStatus(onDone: (Boolean, String) -> Unit) {
+        val isVi = preferences.value.language == AppLanguage.VIETNAMESE
+        viewModelScope.launch {
+            val res = AccountAuthHelper.reloadCurrentUser()
+            res.onSuccess { refreshed ->
+                _firebaseUser.value = refreshed
+                val email = refreshed?.email ?: ""
+                val isReal = !AccountAuthHelper.isSyntheticEmail(email) && email.isNotBlank()
+                val verified = isReal && refreshed?.isEmailVerified == true
+                if (isReal) {
+                    firestoreRepo.updateRecoveryEmailState(email, verified)
+                }
+                if (verified) {
+                    onDone(true, if (isVi) "Email đã được xác minh: $email ✓" else "Recovery email verified: $email ✓")
+                } else if (isReal) {
+                    onDone(false, if (isVi) "Email chưa được xác minh. Hãy kiểm tra hộp thư ($email)." else "Not verified yet. Please check $email.")
+                } else {
+                    onDone(false, if (isVi) "Chưa có email nào được xác nhận. Hãy bấm liên kết trong email trước." else "No verified recovery email yet. Click the inbox link first.")
+                }
+            }.onFailure { err ->
+                onDone(false, AccountAuthHelper.friendlyAuthError(err, isVi))
+            }
+        }
+    }
+
+    fun sendPasswordResetEmail(email: String, onDone: (Boolean, String) -> Unit) {
+        val isVi = preferences.value.language == AppLanguage.VIETNAMESE
+        viewModelScope.launch {
+            val res = AccountAuthHelper.sendPasswordResetToEmail(email)
+            res.onSuccess {
+                onDone(true, if (isVi) "Đã gửi email đặt lại mật khẩu tới $email!" else "Password reset email sent to $email!")
+            }.onFailure { err ->
+                onDone(false, AccountAuthHelper.friendlyAuthError(err, isVi))
+            }
+        }
+    }
 
     fun hasPersonalPremium(): Boolean = cloudProfile.value?.hasActivePremium() == true
 

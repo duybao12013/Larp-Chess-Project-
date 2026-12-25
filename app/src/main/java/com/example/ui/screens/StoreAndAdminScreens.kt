@@ -193,7 +193,7 @@ fun StoreScreen(
                             colors = ButtonDefaults.buttonColors(containerColor = accent),
                             modifier = Modifier.fillMaxWidth().height(48.dp)
                         ) {
-                            Text(strings.signInWithGoogle, fontWeight = FontWeight.Bold)
+                            Text(strings.signIn, fontWeight = FontWeight.Bold)
                         }
                     } else {
                         OutlinedTextField(
@@ -334,7 +334,7 @@ fun AdminConsoleScreen(
     globalTrial: GlobalTrialConfig? = null,
     codes: List<PremiumCode>,
     repo: FirestoreRepository,
-    onRequireGoogleSignIn: () -> Unit = {},
+    onRequireSignIn: () -> Unit = {},
     onLockAdmin: () -> Unit = {},
     onShowMessage: (String) -> Unit,
     onBack: () -> Unit
@@ -382,7 +382,7 @@ fun AdminConsoleScreen(
             item {
                 Surface(shape = RoundedCornerShape(16.dp), color = BlunderRed.copy(alpha = 0.16f), modifier = Modifier.fillMaxWidth()) {
                     Text(
-                        text = if (strings.isVi) "Chỉ tài khoản Admin mới có quyền truy cập." else "Unlock via Admin username/password or sign in with Google Admin to manage Premium codes.",
+                        text = if (strings.isVi) "Chỉ tài khoản Admin mới có quyền truy cập." else "Unlock via the hidden 7-tap About row using your Admin Username & Password.",
                         color = BlunderRed,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(18.dp)
@@ -403,21 +403,20 @@ fun AdminConsoleScreen(
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
                             text = if (strings.isVi) {
-                                "Đã mở khóa Admin cục bộ. Để tạo hoặc thu hồi mã trên đám mây, vui lòng đăng nhập Google Admin."
+                                "Đã mở khóa Admin không cần email! Mọi gói Style Pack, Âm thanh tùy chỉnh & giao diện Pro đã mở ngay lập tức. Để đồng bộ mã và Free Trial toàn server, hãy đăng nhập tài khoản Admin (User:Pass) có UID trong mục admins/{uid} trên Firestore."
                             } else {
-                                "Unlocked via local Admin password. Sign in with the Google Admin account to sync live cloud codes."
+                                "Admin unlocked without any email login! All Style Packs, Custom Sounds & Pro themes are active immediately. For server-wide Free Trials & live codes, sign in with any Admin User:Pass account whose UID is listed under admins/{uid} in Firestore."
                             },
                             color = ChampGold,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 13.sp
                         )
-                        Button(
-                            onClick = onRequireGoogleSignIn,
-                            colors = ButtonDefaults.buttonColors(containerColor = ChampGold, contentColor = Color(0xFF1A1405)),
+                        OutlinedButton(
+                            onClick = onRequireSignIn,
                             shape = RoundedCornerShape(10.dp),
                             modifier = Modifier.fillMaxWidth().height(48.dp)
                         ) {
-                            Text(strings.signInWithGoogle, fontWeight = FontWeight.Bold)
+                            Text(if (strings.isVi) "Đăng nhập tài khoản (User:Pass)" else "Sign In (User:Pass)", fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -446,7 +445,7 @@ fun AdminConsoleScreen(
                             else "Free Premium enabled: ${cfg.remainingLabel(false)}"
                         )
                     }.onFailure {
-                        onShowMessage(it.localizedMessage ?: "Failed to start trial (Google Admin required)")
+                        onShowMessage(it.localizedMessage ?: "Failed to start trial (Cloud Admin UID required)")
                     }
                 }
             }

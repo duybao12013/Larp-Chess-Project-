@@ -8,8 +8,11 @@ import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import android.util.Log
 import androidx.annotation.RawRes
 import com.example.R
+import java.io.File
+import java.util.Collections
 
 enum class SfxType {
     MOVE_SELF,
@@ -49,6 +52,7 @@ enum class SfxType {
 }
 
 class ChessFeedback(private val context: Context) {
+    private val appContext = context.applicationContext
     private val audioAttrs = AudioAttributes.Builder()
         .setUsage(AudioAttributes.USAGE_GAME)
         .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
@@ -56,22 +60,27 @@ class ChessFeedback(private val context: Context) {
 
     private val soundPool: SoundPool? = try {
         SoundPool.Builder()
-            .setMaxStreams(6)
+            .setMaxStreams(8)
             .setAudioAttributes(audioAttrs)
             .build()
-    } catch (_: Exception) {
+    } catch (e: Exception) {
+        Log.w("ChessFeedback", "SoundPool init failed: ${e.message}")
         null
     }
 
     private val soundIds = mutableMapOf<Int, Int>()
-    private val loadedSoundIds = mutableSetOf<Int>()
-    private var activePlayer: MediaPlayer? = null
+    private val loadedSoundIds: MutableSet<Int> = Collections.synchronizedSet(mutableSetOf())
+    private val activeSfxPlayers: MutableSet<MediaPlayer> = Collections.synchronizedSet(mutableSetOf())
+    private var activeVoicePlayer: MediaPlayer? = null
 
     init {
         soundPool?.setOnLoadCompleteListener { _, sampleId, status ->
-            if (status == 0) loadedSoundIds.add(sampleId)
+            if (status == 0) {
+                loadedSoundIds.add(sampleId)
+            } else {
+                Log.w("ChessFeedback", "SoundPool failed to load sampleId=$sampleId status=$status")
+            }
         }
-        // Preload snappy gameplay sounds for zero-latency playback
         val preload = listOf(
             R.raw.move_self,
             R.raw.move_opponent,
@@ -94,10 +103,12 @@ class ChessFeedback(private val context: Context) {
         )
         preload.forEach { resId ->
             try {
-                soundPool?.load(context, resId, 1)?.let { sid ->
-                    soundIds[resId] = sid
+                soundPool?.load(appContext, resId, 1)?.let { sid ->
+                    if (sid > 0) soundIds[resId] = sid
                 }
-            } catch (_: Exception) {}
+            } catch (e: Exception) {
+                Log.w("ChessFeedback", "SoundPool preload failed for $resId: ${e.message}")
+            }
         }
     }
 
@@ -114,10 +125,10 @@ class ChessFeedback(private val context: Context) {
     ) {
         if (soundEnabled) {
             when {
-                customMoveSoundPath.isNotBlank() && java.io.File(customMoveSoundPath).exists() ->
-                    playFile(customMoveSoundPath, 0.95f)
+                customMoveSoundPath.isNotBlank() && File(customMoveSoundPath).exists() ->
+                    playVoiceFile(customMoveSoundPath, 0.95f)
                 useWittyAlienMove ->
-                    playMedia(R.raw.witty_alien_move, 0.95f)
+                    playVoiceRaw(R.raw.witty_alien_move, 0.95f)
                 else -> {
                     val type = when {
                         isCheck -> SfxType.CHECK
@@ -151,33 +162,37 @@ class ChessFeedback(private val context: Context) {
     ) {
         if (soundEnabled) {
             when {
-                customWinSoundPath.isNotBlank() && java.io.File(customWinSoundPath).exists() ->
-                    playFile(customWinSoundPath, 1.0f)
+                customWinSoundPath.isNotBlank() && File(customWinSoundPath).exists() ->
+                    playVoiceFile(customWinSoundPath, 1.0f)
                 useWittyAlienWin ->
-                    playMedia(R.raw.witty_alien_win, 1.0f)
+                    playVoiceRaw(R.raw.witty_alien_win, 1.0f)
                 else ->
-                    playSfx(SfxType.GAME_WIN)
+                    playVoiceRaw(R.raw.game_win, 1.0f)
             }
         }
         if (vibrationEnabled) vibrate(55L)
     }
 
     fun previewCustomFile(path: String) {
-        if (path.isNotBlank() && java.io.File(path).exists()) {
-            playFile(path, 1.0f)
+        if (path.isNotBlank() && File(path).exists()) {
+            playVoiceFile(path, 1.0f)
         }
     }
 
     fun previewRaw(@RawRes resId: Int) {
-        playMedia(resId, 1.0f)
+        playVoiceRaw(resId, 1.0f)
     }
 
     fun stopActiveAudio() {
-        try {
-            activePlayer?.stop()
-            activePlayer?.release()
-            activePlayer = null
-        } catch (_: Exception) {}
+        stopVoicePlayer()
+        val snapshot = synchronized(activeSfxPlayers) { activeSfxPlayers.toList().also { activeSfxPlayers.clear() } }
+        snapshot.forEach { mp -> safeRelease(mp) }
+    }
+
+    private fun stopVoicePlayer() {
+        val current = activeVoicePlayer
+        activeVoicePlayer = null
+        if (current != null) safeRelease(current)
     }
 
     fun playEffect(type: SfxType, soundEnabled: Boolean, vibrationEnabled: Boolean = false) {
@@ -196,103 +211,167 @@ class ChessFeedback(private val context: Context) {
 
     private fun playSfx(type: SfxType) {
         when (type) {
-            SfxType.MOVE_SELF -> playPoolOrMedia(R.raw.move_self, 0.95f)
-            SfxType.MOVE_OPPONENT -> playPoolOrMedia(R.raw.move_opponent, 0.9f)
-            SfxType.CAPTURE -> playPoolOrMedia(R.raw.capture, 1.0f)
-            SfxType.CASTLE -> playPoolOrMedia(R.raw.castle, 1.0f)
-            SfxType.CHECK -> playPoolOrMedia(R.raw.move_check, 1.0f)
-            SfxType.PROMOTE -> playPoolOrMedia(R.raw.promote, 1.0f)
-            SfxType.PREMOVE -> playPoolOrMedia(R.raw.premove, 0.8f)
-            SfxType.ILLEGAL -> playPoolOrMedia(R.raw.illegal, 0.9f)
-            SfxType.DRAW_OFFER -> playPoolOrMedia(R.raw.drawoffer, 0.9f)
-            SfxType.CLICK -> playPoolOrMedia(R.raw.click, 0.55f)
-            SfxType.NOTIFICATION -> playPoolOrMedia(R.raw.notification, 0.85f)
-            SfxType.GAME_START -> playPoolOrMedia(R.raw.game_start, 0.9f)
-            SfxType.TEN_SECONDS -> playPoolOrMedia(R.raw.tenseconds, 0.95f)
-            SfxType.COUNTDOWN_BLIP -> playPoolOrMedia(R.raw.countdown_blip, 0.85f)
-            SfxType.COUNTDOWN_GO -> playPoolOrMedia(R.raw.countdown_go, 0.95f)
-            SfxType.PUZZLE_CORRECT -> playPoolOrMedia(R.raw.puzzle_correct, 0.95f)
-            SfxType.PUZZLE_INCORRECT -> playPoolOrMedia(R.raw.puzzle_incorrect, 0.9f)
-            SfxType.POINTS_HIT -> playPoolOrMedia(R.raw.points_hit_1, 0.8f)
-            // Longer celebratory or outcome fanfares use MediaPlayer to avoid truncation
-            SfxType.GAME_END -> playMedia(R.raw.game_end)
-            SfxType.GAME_WIN -> playMedia(R.raw.game_win)
-            SfxType.GAME_LOSE -> playMedia(R.raw.game_lose)
-            SfxType.GAME_DRAW -> playMedia(R.raw.game_draw)
-            SfxType.BRILLIANT -> playMedia(R.raw.brilliant)
-            SfxType.LESSON_PASS -> playMedia(R.raw.lesson_pass)
-            SfxType.LESSON_FAIL -> playMedia(R.raw.lesson_fail)
-            SfxType.TRAINING_GOOD -> playMedia(R.raw.training_result_good)
-            SfxType.TRAINING_OK -> playMedia(R.raw.training_result_ok)
-            SfxType.TRAINING_BAD -> playMedia(R.raw.training_result_bad)
-            SfxType.BONUS_POINTS -> playMedia(R.raw.progression_bonus_points)
-            SfxType.MILESTONE -> playMedia(R.raw.progression_milestone_reached)
-            SfxType.REWARD_APPEARS -> playMedia(R.raw.progression_reward_appears)
-            SfxType.LEVEL_UP -> playMedia(R.raw.puzzle_path_level_up_new)
-            SfxType.TIER_UP -> playMedia(R.raw.puzzle_path_tier_up_new)
-            SfxType.PODIUM -> playMedia(R.raw.puzzle_path_podium)
+            SfxType.MOVE_SELF -> playPoolOrFallback(R.raw.move_self, 0.95f)
+            SfxType.MOVE_OPPONENT -> playPoolOrFallback(R.raw.move_opponent, 0.9f)
+            SfxType.CAPTURE -> playPoolOrFallback(R.raw.capture, 1.0f)
+            SfxType.CASTLE -> playPoolOrFallback(R.raw.castle, 1.0f)
+            SfxType.CHECK -> playPoolOrFallback(R.raw.move_check, 1.0f)
+            SfxType.PROMOTE -> playPoolOrFallback(R.raw.promote, 1.0f)
+            SfxType.PREMOVE -> playPoolOrFallback(R.raw.premove, 0.8f)
+            SfxType.ILLEGAL -> playPoolOrFallback(R.raw.illegal, 0.9f)
+            SfxType.DRAW_OFFER -> playPoolOrFallback(R.raw.drawoffer, 0.9f)
+            SfxType.CLICK -> playPoolOrFallback(R.raw.click, 0.55f)
+            SfxType.NOTIFICATION -> playPoolOrFallback(R.raw.notification, 0.85f)
+            SfxType.GAME_START -> playPoolOrFallback(R.raw.game_start, 0.9f)
+            SfxType.TEN_SECONDS -> playPoolOrFallback(R.raw.tenseconds, 0.95f)
+            SfxType.COUNTDOWN_BLIP -> playPoolOrFallback(R.raw.countdown_blip, 0.85f)
+            SfxType.COUNTDOWN_GO -> playPoolOrFallback(R.raw.countdown_go, 0.95f)
+            SfxType.PUZZLE_CORRECT -> playPoolOrFallback(R.raw.puzzle_correct, 0.95f)
+            SfxType.PUZZLE_INCORRECT -> playPoolOrFallback(R.raw.puzzle_incorrect, 0.9f)
+            SfxType.POINTS_HIT -> playPoolOrFallback(R.raw.points_hit_1, 0.8f)
+            // Longer celebratory or outcome fanfares run on the dedicated voice/fanfare channel
+            SfxType.GAME_END -> playVoiceRaw(R.raw.game_end)
+            SfxType.GAME_WIN -> playVoiceRaw(R.raw.game_win)
+            SfxType.GAME_LOSE -> playVoiceRaw(R.raw.game_lose)
+            SfxType.GAME_DRAW -> playVoiceRaw(R.raw.game_draw)
+            SfxType.BRILLIANT -> playVoiceRaw(R.raw.brilliant)
+            SfxType.LESSON_PASS -> playVoiceRaw(R.raw.lesson_pass)
+            SfxType.LESSON_FAIL -> playVoiceRaw(R.raw.lesson_fail)
+            SfxType.TRAINING_GOOD -> playVoiceRaw(R.raw.training_result_good)
+            SfxType.TRAINING_OK -> playVoiceRaw(R.raw.training_result_ok)
+            SfxType.TRAINING_BAD -> playVoiceRaw(R.raw.training_result_bad)
+            SfxType.BONUS_POINTS -> playVoiceRaw(R.raw.progression_bonus_points)
+            SfxType.MILESTONE -> playVoiceRaw(R.raw.progression_milestone_reached)
+            SfxType.REWARD_APPEARS -> playVoiceRaw(R.raw.progression_reward_appears)
+            SfxType.LEVEL_UP -> playVoiceRaw(R.raw.puzzle_path_level_up_new)
+            SfxType.TIER_UP -> playVoiceRaw(R.raw.puzzle_path_tier_up_new)
+            SfxType.PODIUM -> playVoiceRaw(R.raw.puzzle_path_podium)
         }
     }
 
-    private fun playPoolOrMedia(@RawRes resId: Int, volume: Float) {
+    private fun playPoolOrFallback(@RawRes resId: Int, volume: Float) {
         val pool = soundPool
         val sid = soundIds[resId]
         if (pool != null && sid != null && sid in loadedSoundIds) {
             try {
-                pool.play(sid, volume, volume, 1, 0, 1.0f)
-                return
-            } catch (_: Exception) {}
+                val streamId = pool.play(sid, volume, volume, 1, 0, 1.0f)
+                if (streamId != 0) return
+                Log.w("ChessFeedback", "SoundPool.play returned 0 for resId=$resId; falling back to MediaPlayer")
+            } catch (e: Exception) {
+                Log.w("ChessFeedback", "SoundPool.play threw for resId=$resId: ${e.message}")
+            }
         }
-        playMedia(resId, volume)
+        playRawAsync(resId, volume, isVoiceChannel = false)
     }
 
-    private fun playMedia(@RawRes resId: Int, volume: Float = 0.9f) {
+    private fun playVoiceRaw(@RawRes resId: Int, volume: Float = 0.92f) {
+        playRawAsync(resId, volume, isVoiceChannel = true)
+    }
+
+    private fun playRawAsync(@RawRes resId: Int, volume: Float, isVoiceChannel: Boolean) {
         try {
-            stopActiveAudio()
-            val mp = MediaPlayer.create(context, resId) ?: return
-            activePlayer = mp
-            mp.setAudioAttributes(audioAttrs)
+            if (isVoiceChannel) stopVoicePlayer()
+            val afd = appContext.resources.openRawResourceFd(resId) ?: return
+            val mp = MediaPlayer()
+            try {
+                mp.setAudioAttributes(audioAttrs)
+                mp.setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
+            } finally {
+                try { afd.close() } catch (_: Exception) {}
+            }
             mp.setVolume(volume, volume)
-            mp.setOnCompletionListener { player ->
-                player.release()
-                if (activePlayer === player) activePlayer = null
+            if (isVoiceChannel) {
+                activeVoicePlayer = mp
+            } else {
+                activeSfxPlayers.add(mp)
             }
-            mp.start()
-        } catch (_: Exception) {}
+            mp.setOnPreparedListener { player ->
+                try {
+                    if (isVoiceChannel && activeVoicePlayer !== player) {
+                        safeRelease(player)
+                        return@setOnPreparedListener
+                    }
+                    player.start()
+                } catch (e: Exception) {
+                    Log.w("ChessFeedback", "MediaPlayer start failed: ${e.message}")
+                    cleanupPlayer(player, isVoiceChannel)
+                }
+            }
+            mp.setOnCompletionListener { player -> cleanupPlayer(player, isVoiceChannel) }
+            mp.setOnErrorListener { player, what, extra ->
+                Log.w("ChessFeedback", "MediaPlayer error resId=$resId what=$what extra=$extra")
+                cleanupPlayer(player, isVoiceChannel)
+                true
+            }
+            mp.prepareAsync()
+        } catch (e: Exception) {
+            Log.w("ChessFeedback", "playRawAsync failed for resId=$resId: ${e.message}")
+        }
     }
 
-    private fun playFile(path: String, volume: Float = 0.95f) {
+    private fun playVoiceFile(path: String, volume: Float = 0.95f) {
         try {
-            stopActiveAudio()
-            val mp = MediaPlayer().apply {
-                setAudioAttributes(audioAttrs)
-                setDataSource(path)
-                setVolume(volume, volume)
-                setOnCompletionListener { player ->
-                    player.release()
-                    if (activePlayer === player) activePlayer = null
+            stopVoicePlayer()
+            val mp = MediaPlayer()
+            mp.setAudioAttributes(audioAttrs)
+            mp.setDataSource(path)
+            mp.setVolume(volume, volume)
+            activeVoicePlayer = mp
+            mp.setOnPreparedListener { player ->
+                try {
+                    if (activeVoicePlayer !== player) {
+                        safeRelease(player)
+                        return@setOnPreparedListener
+                    }
+                    player.start()
+                } catch (e: Exception) {
+                    Log.w("ChessFeedback", "Custom file start failed: ${e.message}")
+                    cleanupPlayer(player, isVoiceChannel = true)
+                    playPoolOrFallback(R.raw.move_self, volume)
                 }
-                setOnErrorListener { player, _, _ ->
-                    player.release()
-                    if (activePlayer === player) activePlayer = null
-                    true
-                }
-                prepare()
-                start()
             }
-            activePlayer = mp
-        } catch (_: Exception) {
-            playPoolOrMedia(R.raw.move_self, volume)
+            mp.setOnCompletionListener { player -> cleanupPlayer(player, isVoiceChannel = true) }
+            mp.setOnErrorListener { player, what, extra ->
+                Log.w("ChessFeedback", "Custom file error what=$what extra=$extra path=$path")
+                cleanupPlayer(player, isVoiceChannel = true)
+                playPoolOrFallback(R.raw.move_self, volume)
+                true
+            }
+            mp.prepareAsync()
+        } catch (e: Exception) {
+            Log.w("ChessFeedback", "playVoiceFile failed: ${e.message}")
+            playPoolOrFallback(R.raw.move_self, volume)
         }
+    }
+
+    private fun cleanupPlayer(player: MediaPlayer, isVoiceChannel: Boolean) {
+        if (isVoiceChannel) {
+            if (activeVoicePlayer === player) activeVoicePlayer = null
+        } else {
+            activeSfxPlayers.remove(player)
+        }
+        safeRelease(player)
+    }
+
+    private fun safeRelease(player: MediaPlayer) {
+        try {
+            if (player.isPlaying) player.stop()
+        } catch (_: Exception) {}
+        try {
+            player.reset()
+        } catch (_: Exception) {}
+        try {
+            player.release()
+        } catch (_: Exception) {}
     }
 
     private fun vibrate(ms: Long) {
         try {
             val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                context.getSystemService(VibratorManager::class.java)?.defaultVibrator
+                appContext.getSystemService(VibratorManager::class.java)?.defaultVibrator
             } else {
                 @Suppress("DEPRECATION")
-                context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+                appContext.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 vibrator?.vibrate(VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE))

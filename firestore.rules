@@ -41,6 +41,7 @@ service cloud.firestore {
              data.usernameLower is string && data.usernameLower.size() >= 3 && data.usernameLower.size() <= 20 &&
              data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 50 &&
              (!('email' in data) || (data.email is string && data.email.size() <= 120)) &&
+             (!('emailVerified' in data) || data.emailVerified is bool) &&
              data.rapidRating is int && data.rapidRating >= 100 && data.rapidRating <= 4000 &&
              data.blitzRating is int && data.blitzRating >= 100 && data.blitzRating <= 4000 &&
              data.bulletRating is int && data.bulletRating >= 100 && data.bulletRating <= 4000 &&
@@ -202,7 +203,7 @@ service cloud.firestore {
                        incoming().userId == request.auth.uid &&
                        incoming().premiumUntilMillis == 0 &&
                        incoming().keys().hasAll(['userId', 'username', 'usernameLower', 'displayName', 'rapidRating', 'blitzRating', 'bulletRating', 'puzzleRating', 'premiumUntilMillis', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['userId', 'username', 'usernameLower', 'displayName', 'email', 'rapidRating', 'blitzRating', 'bulletRating', 'puzzleRating', 'puzzleStreak', 'gamesPlayed', 'wins', 'losses', 'draws', 'premiumUntilMillis', 'lastRedeemedCodeId', 'boardTheme', 'pieceStyle', 'onlineGamesPlayed', 'startingTierChosen', 'skillTier', 'rankTitle', 'imWinsCount', 'cmWinsCount', 'hasBeatenAdmin', 'peakRapid', 'currentWinStreak', 'bestWinStreak', 'lastEloDelta', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'username', 'usernameLower', 'displayName', 'email', 'emailVerified', 'rapidRating', 'blitzRating', 'bulletRating', 'puzzleRating', 'puzzleStreak', 'gamesPlayed', 'wins', 'losses', 'draws', 'premiumUntilMillis', 'lastRedeemedCodeId', 'boardTheme', 'pieceStyle', 'onlineGamesPlayed', 'startingTierChosen', 'skillTier', 'rankTitle', 'imWinsCount', 'cmWinsCount', 'hasBeatenAdmin', 'peakRapid', 'currentWinStreak', 'bestWinStreak', 'lastEloDelta', 'createdAt', 'updatedAt']) &&
                        isValidUserProfile(incoming());
 
       allow update: if isSignedIn() &&
@@ -213,7 +214,7 @@ service cloud.firestore {
                          isAdmin() ||
                          (request.auth.uid == userId &&
                           incoming().premiumUntilMillis == existing().premiumUntilMillis &&
-                          incoming().diff(existing()).affectedKeys().hasOnly(['username', 'usernameLower', 'displayName', 'rapidRating', 'blitzRating', 'bulletRating', 'puzzleRating', 'puzzleStreak', 'gamesPlayed', 'wins', 'losses', 'draws', 'boardTheme', 'pieceStyle', 'onlineGamesPlayed', 'startingTierChosen', 'skillTier', 'rankTitle', 'imWinsCount', 'cmWinsCount', 'hasBeatenAdmin', 'peakRapid', 'currentWinStreak', 'bestWinStreak', 'lastEloDelta', 'updatedAt'])) ||
+                          incoming().diff(existing()).affectedKeys().hasOnly(['username', 'usernameLower', 'displayName', 'email', 'emailVerified', 'rapidRating', 'blitzRating', 'bulletRating', 'puzzleRating', 'puzzleStreak', 'gamesPlayed', 'wins', 'losses', 'draws', 'boardTheme', 'pieceStyle', 'onlineGamesPlayed', 'startingTierChosen', 'skillTier', 'rankTitle', 'imWinsCount', 'cmWinsCount', 'hasBeatenAdmin', 'peakRapid', 'currentWinStreak', 'bestWinStreak', 'lastEloDelta', 'updatedAt'])) ||
                          (request.auth.uid == userId && isValidRedemptionProfileUpdate(userId))
                        );
 
