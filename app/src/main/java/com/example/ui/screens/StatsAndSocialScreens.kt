@@ -430,7 +430,7 @@ fun SocialScreen(
                             shape = RoundedCornerShape(12.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = accent)
                         ) {
-                            Text(strings.signInWithGoogle, fontWeight = FontWeight.Bold)
+                            Text(strings.signIn, fontWeight = FontWeight.Bold)
                         }
                     }
                 }

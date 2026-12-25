@@ -46,18 +46,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.chess.ChessAiAndAnalyzer
 import com.example.chess.ChessContent
 import com.example.data.WallpaperTheme
-import com.example.data.signOutGoogle
+import com.example.data.signOutAccount
 import com.example.ui.AppRoute
 import com.example.ui.LarpChessViewModel
 import com.example.ui.components.SkillTierPickerDialog
@@ -99,6 +97,7 @@ class MainActivity : ComponentActivity() {
 fun LarpChessApp(vm: LarpChessViewModel = viewModel()) {
     val prefs by vm.preferences.collectAsStateWithLifecycle()
     val firebaseUser by vm.firebaseUser.collectAsStateWithLifecycle()
+    val isCloudAdmin by vm.cloudAdmin.collectAsStateWithLifecycle()
     val cloudProfile by vm.cloudProfile.collectAsStateWithLifecycle()
     val localGames by vm.localGames.collectAsStateWithLifecycle()
     val leaderboard by vm.leaderboard.collectAsStateWithLifecycle()
@@ -109,14 +108,10 @@ fun LarpChessApp(vm: LarpChessViewModel = viewModel()) {
     val showUsernameDialog by vm.showUsernameDialog.collectAsStateWithLifecycle()
     val showSkillTierDialog by vm.showSkillTierDialog.collectAsStateWithLifecycle()
     val globalTrial by vm.globalTrial.collectAsStateWithLifecycle()
-    val localAdminUnlocked by vm.localAdminUnlocked.collectAsStateWithLifecycle()
 
     val strings = remember(prefs.language) { stringsFor(prefs.language) }
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
-    val context = LocalContext.current
-    val credentialManager = remember(context) { CredentialManager.create(context) }
-
     var route by remember { mutableStateOf<AppRoute>(AppRoute.Home) }
 
     DisposableEffect(Unit) {
@@ -134,8 +129,7 @@ fun LarpChessApp(vm: LarpChessViewModel = viewModel()) {
     }
 
     val isSignedIn = firebaseUser != null
-    val isCloudAdmin = vm.isCloudAdmin()
-    val isAdmin = isCloudAdmin || localAdminUnlocked
+    val isAdmin = isCloudAdmin
     val hasPersonalPro = cloudProfile?.hasActivePremium() == true
     val trialActive = globalTrial?.isActive() == true
     val hasPremiumAccess = hasPersonalPro || trialActive || isAdmin
@@ -374,7 +368,7 @@ fun LarpChessApp(vm: LarpChessViewModel = viewModel()) {
                             onBack = { route = AppRoute.Home },
                             onSignIn = { vm.openAuthSheet() },
                             onSignOut = {
-                                signOutGoogle(credentialManager, scope) {
+                                signOutAccount {
                                     vm.refreshAuthUser(null)
                                     vm.postMessage(if (strings.isVi) "Đã đăng xuất" else "Signed out")
                                 }
@@ -406,8 +400,6 @@ fun LarpChessApp(vm: LarpChessViewModel = viewModel()) {
                             onClearWinSound = vm::clearCustomWinSound,
                             onImportCustomIcon = vm::importCustomIcon,
                             onClearCustomIcon = vm::clearCustomIcon,
-                            onUnlockSecretAdmin = vm::unlockSecretAdmin,
-                            onLockLocalAdmin = vm::lockLocalAdmin,
                             feedback = vm.feedback
                         )
 
@@ -503,16 +495,9 @@ fun LarpChessApp(vm: LarpChessViewModel = viewModel()) {
                         AppRoute.AdminConsole -> AdminConsoleScreen(
                             strings = strings,
                             isAdmin = isAdmin,
-                            isCloudAdmin = isCloudAdmin,
-                            isLocalAdminUnlocked = localAdminUnlocked,
                             globalTrial = globalTrial,
                             codes = adminCodes,
                             repo = vm.firestoreRepo,
-                            onRequireGoogleSignIn = { vm.openAuthSheet() },
-                            onLockAdmin = {
-                                vm.lockLocalAdmin()
-                                route = AppRoute.Settings
-                            },
                             onShowMessage = vm::postMessage,
                             onBack = { route = AppRoute.Settings }
                         )
@@ -545,9 +530,12 @@ fun LarpChessApp(vm: LarpChessViewModel = viewModel()) {
                 AuthBottomSheet(
                     strings = strings,
                     onDismiss = { vm.dismissAuthSheet() },
-                    onAuthSuccess = {
+                    onAuthSuccess = { username, isNewAccount ->
                         vm.dismissAuthSheet()
-                        vm.refreshAuthUser(Firebase.auth.currentUser)
+                        vm.refreshAuthUser(
+                            Firebase.auth.currentUser,
+                            usernameToClaim = if (isNewAccount) username else null
+                        )
                         vm.postMessage(if (strings.isVi) "Đăng nhập thành công!" else "Signed in!")
                     }
                 )

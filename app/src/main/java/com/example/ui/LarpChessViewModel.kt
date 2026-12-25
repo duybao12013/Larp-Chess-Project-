@@ -3,7 +3,6 @@ package com.example.ui
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.BuildConfig
 import com.example.chess.EloRatingSystem
 import com.example.chess.GameAnalysisResult
 import com.example.chess.OnlineEloOutcome
@@ -16,7 +15,6 @@ import com.example.data.CustomMediaStorage
 import com.example.data.FirestoreRepository
 import com.example.data.GlobalTrialConfig
 import com.example.data.LarpStylePack
-import com.example.data.LocalAdminAuth
 import com.example.data.LocalChessDatabase
 import com.example.data.LocalGameEntity
 import com.example.data.OnlineMatch
@@ -82,6 +80,16 @@ class LarpChessViewModel @JvmOverloads constructor(
 
     private val _firebaseUser = MutableStateFlow<FirebaseUser?>(Firebase.auth.currentUser)
     val firebaseUser: StateFlow<FirebaseUser?> = _firebaseUser.asStateFlow()
+
+    val cloudAdmin: StateFlow<Boolean> = _firebaseUser
+        .flatMapLatest { user ->
+            if (user == null) flowOf(false)
+            else firestoreRepo.observeAdminStatus(user.uid).catch { error ->
+                if (error is CancellationException) throw error
+                emit(false)
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
     val preferences: StateFlow<AppPreferences> = prefsRepo.preferencesFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AppPreferences())
@@ -149,9 +157,9 @@ class LarpChessViewModel @JvmOverloads constructor(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
-    val adminCodes: StateFlow<List<PremiumCode>> = _firebaseUser
-        .flatMapLatest { user ->
-            if (user == null || !firestoreRepo.isCurrentUserAdmin()) flowOf(emptyList())
+    val adminCodes: StateFlow<List<PremiumCode>> = cloudAdmin
+        .flatMapLatest { isAdmin ->
+            if (!isAdmin) flowOf(emptyList())
             else firestoreRepo.observeAdminCodes().catch { e ->
                 if (unwrapFs(e) == null && e is CancellationException) throw e
                 emit(emptyList())
@@ -168,18 +176,23 @@ class LarpChessViewModel @JvmOverloads constructor(
     private val _showSkillTierDialog = MutableStateFlow(false)
     val showSkillTierDialog: StateFlow<Boolean> = _showSkillTierDialog.asStateFlow()
 
-    private val _localAdminUnlocked = MutableStateFlow(false)
-    val localAdminUnlocked: StateFlow<Boolean> = _localAdminUnlocked.asStateFlow()
-
     private val _snackbar = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val snackbar = _snackbar.asSharedFlow()
 
-    fun refreshAuthUser(user: FirebaseUser?) {
+    fun refreshAuthUser(user: FirebaseUser?, usernameToClaim: String? = null) {
         _firebaseUser.value = user
         if (user != null) {
             viewModelScope.launch {
-                val res = firestoreRepo.ensureUserProfileExists(user.displayName ?: "Player")
+                val res = firestoreRepo.ensureUserProfileExists(
+                    user.displayName ?: usernameToClaim ?: "Player"
+                )
                 res.onSuccess { profile ->
+                    if (!usernameToClaim.isNullOrBlank()) {
+                        val claim = firestoreRepo.claimUsername(usernameToClaim, profile.usernameLower)
+                        claim.onFailure { error ->
+                            _snackbar.emit(error.localizedMessage ?: "Unable to reserve username")
+                        }
+                    }
                     if (!profile.startingTierChosen && profile.onlineGamesPlayed == 0L) {
                         _showSkillTierDialog.value = true
                     }
@@ -190,9 +203,9 @@ class LarpChessViewModel @JvmOverloads constructor(
         }
     }
 
-    fun isCloudAdmin(): Boolean = firestoreRepo.isCurrentUserAdmin()
+    fun isCloudAdmin(): Boolean = cloudAdmin.value
 
-    fun isAdmin(): Boolean = isCloudAdmin() || _localAdminUnlocked.value
+    fun isAdmin(): Boolean = isCloudAdmin()
 
     fun hasPersonalPremium(): Boolean = cloudProfile.value?.hasActivePremium() == true
 
@@ -369,31 +382,6 @@ class LarpChessViewModel @JvmOverloads constructor(
     fun clearCustomIcon() = viewModelScope.launch {
         CustomMediaStorage.deleteIfExists(preferences.value.customIconPath)
         prefsRepo.setCustomIconPath("")
-    }
-
-    fun unlockSecretAdmin(username: String, password: String, onDone: (Boolean, String?) -> Unit) {
-        val isVi = preferences.value.language == AppLanguage.VIETNAMESE
-        val secretUser = BuildConfig.LARP_ADMIN_USERNAME
-        val secretPass = BuildConfig.LARP_ADMIN_PASSWORD
-        if (!LocalAdminAuth.areSecretsConfigured(secretUser, secretPass)) {
-            onDone(
-                false,
-                if (isVi) "Chưa cấu hình LARP_ADMIN_USERNAME / LARP_ADMIN_PASSWORD trong mục Secrets."
-                else "Admin secrets are not configured in AI Studio Secrets yet."
-            )
-            return
-        }
-        val ok = LocalAdminAuth.verifyAgainstSecrets(username, password, secretUser, secretPass)
-        if (ok) {
-            _localAdminUnlocked.value = true
-            onDone(true, null)
-        } else {
-            onDone(false, if (isVi) "Sai thông tin đăng nhập" else "Invalid credentials")
-        }
-    }
-
-    fun lockLocalAdmin() {
-        _localAdminUnlocked.value = false
     }
 
     fun setBoardTheme(theme: BoardTheme) = viewModelScope.launch {

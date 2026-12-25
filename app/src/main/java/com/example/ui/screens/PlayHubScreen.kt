@@ -311,7 +311,7 @@ fun PlayHubScreen(
                             colors = ButtonDefaults.buttonColors(containerColor = ElectricBlue),
                             modifier = Modifier.fillMaxWidth().height(48.dp)
                         ) {
-                            Text(strings.signInWithGoogle, fontWeight = FontWeight.Bold)
+                            Text(strings.signIn, fontWeight = FontWeight.Bold)
                         }
                     } else {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {

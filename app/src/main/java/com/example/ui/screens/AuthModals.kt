@@ -11,8 +11,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -31,6 +29,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -41,9 +40,8 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.credentials.CredentialManager
 import com.example.R
-import com.example.data.onGoogleSignInClicked
+import com.example.data.authenticateWithUsername
 import com.example.ui.LarpStrings
 import com.example.ui.theme.BlunderRed
 import com.example.ui.theme.JetBrainsMonoFamily
@@ -53,13 +51,15 @@ import com.example.ui.theme.JetBrainsMonoFamily
 fun AuthBottomSheet(
     strings: LarpStrings,
     onDismiss: () -> Unit,
-    onAuthSuccess: () -> Unit
+    onAuthSuccess: (username: String?, isNewAccount: Boolean) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) { CredentialManager.create(context) }
     var isLoading by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
+    var createAccount by remember { mutableStateOf(false) }
+    var username by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -78,10 +78,30 @@ fun AuthBottomSheet(
             )
             Text(strings.authSheetTitle, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold)
             Text(
-                strings.authSheetDesc,
+                if (strings.isVi) {
+                    "Đăng nhập bằng tên người dùng và mật khẩu để đồng bộ tiến trình, chơi trực tuyến và lưu xếp hạng."
+                } else {
+                    "Sign in with a username and password to sync progress, play online, and save ratings."
+                },
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
+            )
+
+            OutlinedTextField(
+                value = username,
+                onValueChange = { username = it.filter { c -> c.isLetterOrDigit() || c == '_' }.take(20) },
+                label = { Text(if (strings.isVi) "Tên người dùng" else "Username") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth().testTag("auth_username")
+            )
+            OutlinedTextField(
+                value = password,
+                onValueChange = { password = it },
+                label = { Text(if (strings.isVi) "Mật khẩu" else "Password") },
+                visualTransformation = PasswordVisualTransformation(),
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth().testTag("auth_password")
             )
 
             errorMsg?.let {
@@ -92,35 +112,55 @@ fun AuthBottomSheet(
                 onClick = {
                     isLoading = true
                     errorMsg = null
-                    onGoogleSignInClicked(
+                    authenticateWithUsername(
                         context = context,
-                        credentialManager = credentialManager,
-                        onAuthSuccess = {
+                        username = username,
+                        password = password,
+                        createAccount = createAccount,
+                        scope = scope,
+                        onSuccess = { isNewAccount ->
                             isLoading = false
-                            onAuthSuccess()
+                            onAuthSuccess(username.trim(), isNewAccount)
                         },
-                        onAuthError = { msg ->
+                        onError = { msg ->
                             isLoading = false
                             errorMsg = msg
-                        },
-                        scope = scope,
-                        onAuthCancelled = {
-                            isLoading = false
                         }
                     )
                 },
-                enabled = !isLoading,
+                enabled = !isLoading && username.length >= 3 && password.length >= 6,
                 shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-                modifier = Modifier.fillMaxWidth().height(52.dp).testTag("google_sign_in_button")
+                modifier = Modifier.fillMaxWidth().height(52.dp).testTag("username_auth_button")
             ) {
                 if (isLoading) {
                     CircularProgressIndicator(Modifier.size(22.dp), color = Color.White, strokeWidth = 2.dp)
                 } else {
-                    Icon(Icons.Rounded.AccountCircle, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text(strings.signInWithGoogle, fontWeight = FontWeight.Bold)
+                    Text(
+                        if (strings.isVi) {
+                            if (createAccount) "Tạo tài khoản" else "Đăng nhập"
+                        } else {
+                            if (createAccount) "Create account" else "Sign in"
+                        },
+                        fontWeight = FontWeight.Bold
+                    )
                 }
+            }
+
+            TextButton(
+                onClick = {
+                    createAccount = !createAccount
+                    errorMsg = null
+                },
+                enabled = !isLoading
+            ) {
+                Text(
+                    if (strings.isVi) {
+                        if (createAccount) "Đã có tài khoản? Đăng nhập" else "Chưa có tài khoản? Tạo tài khoản"
+                    } else {
+                        if (createAccount) "Already have an account? Sign in" else "New here? Create an account"
+                    }
+                )
             }
 
             OutlinedButton(

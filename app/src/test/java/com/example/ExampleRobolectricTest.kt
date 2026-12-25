@@ -20,18 +20,18 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `Google OAuth web client ID is generated from Firebase config`() {
+  fun `Firebase app ID is generated from Google Services config`() {
     val context = ApplicationProvider.getApplicationContext<Context>()
-    val clientIdResource = context.resources.getIdentifier(
-      "default_web_client_id",
+    val appIdResource = context.resources.getIdentifier(
+      "google_app_id",
       "string",
       context.packageName
     )
 
-    assertTrue("Expected Google Services to generate the OAuth client ID", clientIdResource != 0)
+    assertTrue("Expected Google Services to generate the Firebase app ID", appIdResource != 0)
     assertTrue(
-      "Expected a web OAuth client ID",
-      context.getString(clientIdResource).endsWith(".apps.googleusercontent.com")
+      "Expected the configured Firebase Android app ID",
+      context.getString(appIdResource) == "1:722138153700:android:4bffc6ff200816377da2f1"
     )
   }
 }
