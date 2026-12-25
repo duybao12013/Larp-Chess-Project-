@@ -53,6 +53,7 @@ import com.example.chess.PieceColor
 import com.example.chess.PieceType
 import com.example.chess.Square
 import com.example.data.BoardTheme
+import com.example.data.LarpStylePack
 import com.example.data.PieceStyle
 import com.example.ui.theme.BestGreen
 import com.example.ui.theme.BlunderRed
@@ -85,6 +86,10 @@ fun ChessBoardView(
     customMoveBadgeColor: Color? = null,
     interactive: Boolean = true,
     showCoordinates: Boolean = true,
+    activeStylePack: LarpStylePack = LarpStylePack.NONE,
+    packPieceVariant: Int = 0,
+    premove: Pair<Square, Square>? = null,
+    premoveTargets: Set<Square> = emptySet(),
     onSquareClick: (Square) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -114,11 +119,14 @@ fun ChessBoardView(
                             val isLight = (row + col) % 2 == 0
                             val isSelected = selectedSquare == sq
                             val isLast = lastMove != null && (lastMove.first == sq || lastMove.second == sq)
+                            val isPremove = premove != null && (premove.first == sq || premove.second == sq)
+                            val isPremoveHint = sq in premoveTargets
                             val isLegal = showLegalHints && sq in legalTargets
                             val isChecked = inCheckKingSq == sq
                             val piece = state.pieceAt(sq)
 
                             val bgColor = when {
+                                isPremove -> if (isLight) Color(0xFFE07A5F) else Color(0xFFC14953)
                                 isSelected || isLast -> if (isLight) palette.highlightLight else palette.highlightDark
                                 else -> if (isLight) palette.light else palette.dark
                             }
@@ -186,12 +194,15 @@ fun ChessBoardView(
                                         piece = piece,
                                         style = pieceStyle,
                                         size = sqSize * 0.86f,
+                                        activeStylePack = activeStylePack,
+                                        packPieceVariant = packPieceVariant,
                                         modifier = Modifier.scale(pieceScale)
                                     )
                                 }
 
                                 // Legal move hint
-                                if (isLegal) {
+                                if (isLegal || isPremoveHint) {
+                                    val hintColor = if (isPremoveHint) Color(0xFFF59E0B).copy(alpha = 0.65f) else Color.Black.copy(alpha = 0.28f)
                                     if (piece != null) {
                                         Box(
                                             modifier = Modifier
@@ -199,7 +210,7 @@ fun ChessBoardView(
                                                 .padding(2.dp)
                                                 .border(
                                                     width = 3.5.dp,
-                                                    color = Color.Black.copy(alpha = 0.28f),
+                                                    color = hintColor,
                                                     shape = CircleShape
                                                 )
                                         )
@@ -208,7 +219,7 @@ fun ChessBoardView(
                                             modifier = Modifier
                                                 .size(sqSize * 0.30f)
                                                 .clip(CircleShape)
-                                                .background(Color.Black.copy(alpha = 0.26f))
+                                                .background(hintColor)
                                         )
                                     }
                                 }
@@ -308,6 +319,8 @@ fun ChessPieceGraphic(
     piece: ChessPiece,
     style: PieceStyle,
     size: Dp,
+    activeStylePack: LarpStylePack = LarpStylePack.NONE,
+    packPieceVariant: Int = 0,
     modifier: Modifier = Modifier
 ) {
     val fill = when {
@@ -329,13 +342,17 @@ fun ChessPieceGraphic(
         val w = this.size.width
         val h = this.size.height
         val sw = w * 0.055f
-        when (piece.type) {
-            PieceType.PAWN -> drawPawn(w, h, fill, stroke, highlight, sw)
-            PieceType.ROOK -> drawRook(w, h, fill, stroke, highlight, sw)
-            PieceType.KNIGHT -> drawKnight(w, h, fill, stroke, highlight, sw)
-            PieceType.BISHOP -> drawBishop(w, h, fill, stroke, highlight, sw)
-            PieceType.QUEEN -> drawQueen(w, h, fill, stroke, highlight, sw)
-            PieceType.KING -> drawKing(w, h, fill, stroke, highlight, sw)
+        when (activeStylePack) {
+            LarpStylePack.WITTY_ALIEN -> drawWittyAlienPiece(piece, packPieceVariant, w, h)
+            LarpStylePack.LEVY_ROZMAN -> drawLevyRozmanPiece(piece, packPieceVariant, w, h)
+            else -> when (piece.type) {
+                PieceType.PAWN -> drawPawn(w, h, fill, stroke, highlight, sw)
+                PieceType.ROOK -> drawRook(w, h, fill, stroke, highlight, sw)
+                PieceType.KNIGHT -> drawKnight(w, h, fill, stroke, highlight, sw)
+                PieceType.BISHOP -> drawBishop(w, h, fill, stroke, highlight, sw)
+                PieceType.QUEEN -> drawQueen(w, h, fill, stroke, highlight, sw)
+                PieceType.KING -> drawKing(w, h, fill, stroke, highlight, sw)
+            }
         }
     }
 }

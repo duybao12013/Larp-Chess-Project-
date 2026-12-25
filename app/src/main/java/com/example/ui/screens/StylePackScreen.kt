@@ -59,11 +59,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.chess.ChessPiece
+import com.example.chess.PieceColor
+import com.example.chess.PieceType
 import com.example.data.AppPreferences
 import com.example.data.LarpStylePack
+import com.example.data.PieceStyle
 import com.example.ui.ChessFeedback
 import com.example.ui.LarpStrings
 import com.example.ui.SfxType
+import com.example.ui.components.ChessPieceGraphic
 import com.example.ui.components.CustomOrDefaultLogo
 import com.example.ui.theme.ChampGold
 
@@ -159,8 +164,8 @@ private fun specFor(pack: LarpStylePack): PackThemeSpec = when (pack) {
         subtitleEn = "Play with Gotham's stream vibe!",
         subtitleVi = "Phong cách stream GothamChess!",
         quote = "“Chess is everything.” — Levy Rozman",
-        badgeRuleEn = "Every move shows “Tricky?”",
-        badgeRuleVi = "Mọi nước đi hiện “Tricky?”",
+        badgeRuleEn = "Every move shows “Tricky?” • THE ROOK! Move SFX",
+        badgeRuleVi = "Mọi nước đi hiện “Tricky?” • Âm thanh THE ROOK!",
         badgeText = "Tricky?",
         accent = Color(0xFF9B5CFF),
         bgTop = Color(0xFF211338),
@@ -475,7 +480,7 @@ fun StylePackScreen(
                 }
             }
 
-            // Piece Set section
+            // Piece Set section (with uploaded showcase sheet & real rendered custom pieces!)
             item {
                 PackSectionHeader(Icons.Rounded.SmartToy, spec.accent, if (strings.isVi) "Bộ quân cờ" else "Piece Set")
                 Spacer(Modifier.height(6.dp))
@@ -485,26 +490,58 @@ fun StylePackScreen(
                     border = BorderStroke(1.dp, spec.accent.copy(alpha = 0.25f)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Row(
-                        modifier = Modifier.padding(12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        spec.pieceTints.forEachIndexed { idx, tint ->
-                            val active = pieceIdx == idx
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = if (active) spec.accent.copy(alpha = 0.18f) else Color(0xFF1D1D24),
-                                border = BorderStroke(if (active) 2.dp else 1.dp, if (active) spec.accent else Color.White.copy(alpha = 0.14f)),
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        val sheetRes = when (pack) {
+                            LarpStylePack.WITTY_ALIEN -> R.drawable.pack_witty_alien_sheet
+                            LarpStylePack.LEVY_ROZMAN -> R.drawable.pack_levy_rozman_sheet
+                            else -> null
+                        }
+                        if (sheetRes != null) {
+                            Image(
+                                painter = painterResource(sheetRes),
+                                contentDescription = "${spec.titleEn} piece showcase",
+                                contentScale = ContentScale.Crop,
                                 modifier = Modifier
-                                    .weight(1f)
-                                    .height(58.dp)
-                                    .clickable {
-                                        onUpdatePiece(idx)
-                                        feedback.playEffect(SfxType.CLICK, prefs.soundEnabled)
+                                    .fillMaxWidth()
+                                    .height(148.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .border(1.dp, spec.accent.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
+                            )
+                        }
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            spec.pieceTints.forEachIndexed { idx, tint ->
+                                val active = pieceIdx == idx
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = if (active) spec.accent.copy(alpha = 0.18f) else Color(0xFF1D1D24),
+                                    border = BorderStroke(if (active) 2.dp else 1.dp, if (active) spec.accent else Color.White.copy(alpha = 0.14f)),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(64.dp)
+                                        .clickable {
+                                            onUpdatePiece(idx)
+                                            feedback.playEffect(SfxType.CLICK, prefs.soundEnabled)
+                                        }
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        if (pack == LarpStylePack.WITTY_ALIEN || pack == LarpStylePack.LEVY_ROZMAN) {
+                                            ChessPieceGraphic(
+                                                piece = ChessPiece(
+                                                    if (idx == 1) PieceColor.BLACK else PieceColor.WHITE,
+                                                    PieceType.KING
+                                                ),
+                                                style = PieceStyle.CLASSIC,
+                                                size = 44.dp,
+                                                activeStylePack = pack,
+                                                packPieceVariant = idx
+                                            )
+                                        } else {
+                                            Text("♚", fontSize = 28.sp, color = tint)
+                                        }
                                     }
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Text("♚", fontSize = 28.sp, color = tint)
                                 }
                             }
                         }
@@ -590,7 +627,7 @@ fun StylePackScreen(
                 }
             }
 
-            // Sound Effects card (plus audio previews for Witty Alien Mode)
+            // Sound Effects card (with live previews & Coming Soon disabled toggles)
             item {
                 Surface(
                     shape = RoundedCornerShape(16.dp),
@@ -605,10 +642,10 @@ fun StylePackScreen(
                             Column(Modifier.weight(1f)) {
                                 Text(if (strings.isVi) "Hiệu ứng âm thanh" else "Sound Effects", color = Color.White, fontWeight = FontWeight.Bold)
                                 Text(
-                                    text = if (pack == LarpStylePack.WITTY_ALIEN) {
-                                        if (strings.isVi) "Di chuyển: Brilliant cuz I said so • Thắng: ET" else "Move: Brilliant cuz I said so • Win: ET song"
-                                    } else {
-                                        if (strings.isVi) "Âm thanh chủ đề gói" else "Pack theme audio"
+                                    text = when (pack) {
+                                        LarpStylePack.WITTY_ALIEN -> if (strings.isVi) "Chỉ nước đi của bạn • Thắng: ET" else "Your moves only • Win: ET song"
+                                        LarpStylePack.LEVY_ROZMAN -> if (strings.isVi) "Nước đi: THE ROOK! (chỉ bên bạn) • Thắng: Sắp ra mắt" else "Your moves: THE ROOK! • Win: Coming Soon"
+                                        else -> if (strings.isVi) "Âm thanh Bobby Fischer: Sắp ra mắt" else "Bobby Fischer Move & Win sounds: Coming Soon"
                                     },
                                     color = Color.White.copy(alpha = 0.65f),
                                     fontSize = 11.sp
@@ -623,29 +660,89 @@ fun StylePackScreen(
                                 )
                             )
                         }
-                        if (pack == LarpStylePack.WITTY_ALIEN) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                                OutlinedButton(
-                                    onClick = { feedback.previewRaw(R.raw.witty_alien_move) },
-                                    border = BorderStroke(1.dp, spec.accent.copy(alpha = 0.55f)),
-                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = spec.accent),
-                                    modifier = Modifier.weight(1f).height(48.dp)
-                                ) {
-                                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(4.dp))
-                                    Text(if (strings.isVi) "Nghe nước đi" else "Test Move", fontSize = 12.sp)
-                                }
-                                OutlinedButton(
-                                    onClick = { feedback.previewRaw(R.raw.witty_alien_win) },
-                                    border = BorderStroke(1.dp, spec.accent.copy(alpha = 0.55f)),
-                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = spec.accent),
-                                    modifier = Modifier.weight(1f).height(48.dp)
-                                ) {
-                                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(4.dp))
-                                    Text(if (strings.isVi) "Nghe nhạc ET" else "Test Win", fontSize = 12.sp)
+                        when (pack) {
+                            LarpStylePack.WITTY_ALIEN -> {
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                    OutlinedButton(
+                                        onClick = { feedback.previewRaw(R.raw.witty_alien_move) },
+                                        border = BorderStroke(1.dp, spec.accent.copy(alpha = 0.55f)),
+                                        colors = ButtonDefaults.outlinedButtonColors(contentColor = spec.accent),
+                                        modifier = Modifier.weight(1f).height(48.dp)
+                                    ) {
+                                        Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(if (strings.isVi) "Nghe nước đi" else "Test Move", fontSize = 12.sp)
+                                    }
+                                    OutlinedButton(
+                                        onClick = { feedback.previewRaw(R.raw.witty_alien_win) },
+                                        border = BorderStroke(1.dp, spec.accent.copy(alpha = 0.55f)),
+                                        colors = ButtonDefaults.outlinedButtonColors(contentColor = spec.accent),
+                                        modifier = Modifier.weight(1f).height(48.dp)
+                                    ) {
+                                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(if (strings.isVi) "Nghe nhạc ET" else "Test Win", fontSize = 12.sp)
+                                    }
                                 }
                             }
+                            LarpStylePack.LEVY_ROZMAN -> {
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                    OutlinedButton(
+                                        onClick = { feedback.previewRaw(R.raw.levy_move_rook) },
+                                        border = BorderStroke(1.dp, spec.accent.copy(alpha = 0.65f)),
+                                        colors = ButtonDefaults.outlinedButtonColors(contentColor = spec.accent),
+                                        modifier = Modifier.weight(1f).height(48.dp).testTag("levy_test_move_button")
+                                    ) {
+                                        Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("THE ROOK!", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                    OutlinedButton(
+                                        onClick = {},
+                                        enabled = false,
+                                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
+                                        colors = ButtonDefaults.outlinedButtonColors(
+                                            disabledContentColor = Color.White.copy(alpha = 0.45f)
+                                        ),
+                                        modifier = Modifier.weight(1f).height(48.dp).testTag("levy_win_coming_soon_button")
+                                    ) {
+                                        Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(15.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(if (strings.isVi) "Thắng • Sắp có" else "Win • Soon", fontSize = 11.sp, maxLines = 1)
+                                    }
+                                }
+                            }
+                            LarpStylePack.BOBBY_FISCHER -> {
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                    OutlinedButton(
+                                        onClick = {},
+                                        enabled = false,
+                                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
+                                        colors = ButtonDefaults.outlinedButtonColors(
+                                            disabledContentColor = Color.White.copy(alpha = 0.45f)
+                                        ),
+                                        modifier = Modifier.weight(1f).height(48.dp).testTag("fischer_move_coming_soon_button")
+                                    ) {
+                                        Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(15.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(if (strings.isVi) "Nước đi • Sắp có" else "Move • Soon", fontSize = 11.sp, maxLines = 1)
+                                    }
+                                    OutlinedButton(
+                                        onClick = {},
+                                        enabled = false,
+                                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
+                                        colors = ButtonDefaults.outlinedButtonColors(
+                                            disabledContentColor = Color.White.copy(alpha = 0.45f)
+                                        ),
+                                        modifier = Modifier.weight(1f).height(48.dp).testTag("fischer_win_coming_soon_button")
+                                    ) {
+                                        Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(15.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(if (strings.isVi) "Thắng • Sắp có" else "Win • Soon", fontSize = 11.sp, maxLines = 1)
+                                    }
+                                }
+                            }
+                            else -> Unit
                         }
                     }
                 }

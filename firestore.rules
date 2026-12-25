@@ -25,7 +25,7 @@ service cloud.firestore {
 
     function isAdmin() {
       return isSignedIn() && (
-        (request.auth.token.email_verified == true && request.auth.token.email == 'cfghh7882@gmail.com') ||
+        request.auth.token.email == 'u_larp@accounts.larpchess.app' ||
         exists(/databases/$(database)/documents/admins/$(request.auth.uid))
       );
     }
@@ -395,6 +395,71 @@ service cloud.firestore {
                                incoming().keys().hasOnly(['trialUntilMillis', 'label', 'durationDays', 'startedByUid', 'updatedAt']) &&
                                isValidGlobalTrial(incoming());
       allow delete: if isAdmin();
+    }
+    function isValidFriendRequest(data) {
+      return data.fromUid is string && data.fromUid.size() >= 1 && data.fromUid.size() <= 128 &&
+             data.toUid is string && data.toUid.size() >= 1 && data.toUid.size() <= 128 &&
+             data.fromUid != data.toUid &&
+             data.fromUsername is string && data.fromUsername.size() >= 1 && data.fromUsername.size() <= 20 &&
+             data.toUsername is string && data.toUsername.size() >= 1 && data.toUsername.size() <= 20 &&
+             data.status == 'PENDING' &&
+             data.memberUids is list && data.memberUids.size() == 2 &&
+             data.fromUid in data.memberUids && data.toUid in data.memberUids &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidFriendship(data) {
+      return data.uidA is string && data.uidA.size() >= 1 && data.uidA.size() <= 128 &&
+             data.uidB is string && data.uidB.size() >= 1 && data.uidB.size() <= 128 &&
+             data.uidA < data.uidB &&
+             data.usernameA is string && data.usernameA.size() >= 1 && data.usernameA.size() <= 20 &&
+             data.usernameB is string && data.usernameB.size() >= 1 && data.usernameB.size() <= 20 &&
+             data.memberUids is list && data.memberUids.size() == 2 &&
+             data.memberUids[0] == data.uidA && data.memberUids[1] == data.uidB &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    // Social Friend Requests (scoped strictly to sender & recipient)
+    match /friendRequests/{pairId} {
+      allow get: if isSignedIn() && isValidId(pairId) && (resource == null || request.auth.uid in resource.data.memberUids || isAdmin());
+      allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+
+      allow create: if isSignedIn() && isValidId(pairId) &&
+                       incoming().fromUid == request.auth.uid &&
+                       incoming().toUid != request.auth.uid &&
+                       ((incoming().fromUid < incoming().toUid && pairId == incoming().fromUid + '_' + incoming().toUid) ||
+                        (incoming().toUid < incoming().fromUid && pairId == incoming().toUid + '_' + incoming().fromUid)) &&
+                       incoming().keys().hasAll(['fromUid', 'toUid', 'fromUsername', 'toUsername', 'status', 'memberUids', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['fromUid', 'toUid', 'fromUsername', 'toUsername', 'status', 'memberUids', 'createdAt', 'updatedAt']) &&
+                       isValidFriendRequest(incoming()) &&
+                       !exists(/databases/$(database)/documents/friendships/$(pairId));
+
+      allow update: if false;
+
+      allow delete: if isSignedIn() && isValidId(pairId) && (request.auth.uid in existing().memberUids || isAdmin());
+    }
+
+    // Accepted Friendships (created only atomically when accepting a pending request)
+    match /friendships/{pairId} {
+      allow get: if isSignedIn() && isValidId(pairId) && (resource == null || request.auth.uid in resource.data.memberUids || isAdmin());
+      allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+
+      allow create: if isSignedIn() && isValidId(pairId) &&
+                       pairId == incoming().uidA + '_' + incoming().uidB &&
+                       request.auth.uid in incoming().memberUids &&
+                       incoming().keys().hasAll(['uidA', 'uidB', 'usernameA', 'usernameB', 'memberUids', 'createdAt']) &&
+                       incoming().keys().hasOnly(['uidA', 'uidB', 'usernameA', 'usernameB', 'memberUids', 'createdAt']) &&
+                       isValidFriendship(incoming()) &&
+                       exists(/databases/$(database)/documents/friendRequests/$(pairId)) &&
+                       get(/databases/$(database)/documents/friendRequests/$(pairId)).data.toUid == request.auth.uid &&
+                       get(/databases/$(database)/documents/friendRequests/$(pairId)).data.status == 'PENDING' &&
+                       get(/databases/$(database)/documents/friendRequests/$(pairId)).data.memberUids == incoming().memberUids &&
+                       !existsAfter(/databases/$(database)/documents/friendRequests/$(pairId));
+
+      allow update: if false;
+
+      allow delete: if isSignedIn() && isValidId(pairId) && (request.auth.uid in existing().memberUids || isAdmin());
     }
   }
 }

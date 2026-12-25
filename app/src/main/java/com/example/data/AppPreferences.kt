@@ -373,8 +373,23 @@ class PreferencesRepository(private val context: Context) {
         }
     }
 
+    suspend fun recordRankedBotOutcome(
+        newElo: Int,
+        delta: Int,
+        onlineGames: Int,
+        winStreak: Int,
+        bestStreak: Int
+    ) = context.dataStore.edit { p ->
+        p[Keys.GUEST_RAPID] = newElo
+        p[Keys.GUEST_LAST_ELO_DELTA] = delta
+        p[Keys.GUEST_ONLINE_GAMES] = onlineGames
+        p[Keys.GUEST_PEAK_RAPID] = maxOf(p[Keys.GUEST_PEAK_RAPID] ?: newElo, newElo)
+        p[Keys.GUEST_WIN_STREAK] = winStreak
+        p[Keys.GUEST_BEST_WIN_STREAK] = maxOf(p[Keys.GUEST_BEST_WIN_STREAK] ?: bestStreak, bestStreak)
+    }
+
     suspend fun recordLocalGameResult(timeControlKey: String, outcome: Int /* 1=win, 0=draw, -1=loss */) {
-        // Online matches only affect Elo rating and Rank titles; local games track match history only.
+        // Tracks overall W/L/D history; Elo/rank updates are handled by recordRankedBotOutcome or markOnlineMatchSettled.
         context.dataStore.edit { p ->
             p[Keys.GAMES_PLAYED] = (p[Keys.GAMES_PLAYED] ?: 0) + 1
             when (outcome) {

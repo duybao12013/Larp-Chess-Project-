@@ -379,7 +379,10 @@ fun SettingsScreen(
                     icon = Icons.Rounded.Person,
                     iconTint = MaterialTheme.colorScheme.onSurfaceVariant,
                     title = strings.profile,
-                    subtitle = strings.profileSub,
+                    subtitle = if (isSignedIn) {
+                        if (strings.isVi) "@$displayName • 1 tên duy nhất (có thể đổi)"
+                        else "@$displayName • 1 unique handle (changeable)"
+                    } else strings.profileSub,
                     onClick = onOpenProfile,
                     modifier = Modifier.testTag("settings_profile_row")
                 )

@@ -5,7 +5,7 @@ import com.example.R
 
 enum class BotCategory(val labelEn: String, val labelVi: String) {
     ALL("All", "Tất cả"),
-    ENGINE("Engine 1-25", "Cấp độ 1-25"),
+    ENGINE("Ladder Bots", "Bot Xếp hạng"),
     COACH("Coaches", "Huấn luyện"),
     TIER("Tiers", "Bậc đấu"),
     THEMED("Themed", "Đặc biệt"),
@@ -33,6 +33,8 @@ data class BotProfile(
     val bioVi: String,
     @param:DrawableRes val avatarRes: Int
 ) {
+    fun rankBadge(): RankBadgeInfo = EloRatingSystem.tierFor(elo, "", hasBeatenAdmin = false)
+
     fun toAiDifficulty(): AiDifficulty = when {
         elo < 850 -> AiDifficulty.BEGINNER
         elo < 1300 -> AiDifficulty.CASUAL

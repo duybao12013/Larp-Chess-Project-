@@ -52,7 +52,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.chess.ChessContent
 import com.example.chess.EloRatingSystem
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.PersonAdd
+import androidx.compose.material.icons.rounded.PersonRemove
+import androidx.compose.material3.IconButton
+import androidx.compose.runtime.mutableIntStateOf
 import com.example.data.AppPreferences
+import com.example.data.FriendRequest
+import com.example.data.Friendship
 import com.example.data.LocalGameEntity
 import com.example.data.PublicProfile
 import com.example.data.UserProfile
@@ -229,8 +237,8 @@ fun StatsScreen(
                     }
 
                     Text(
-                        text = if (strings.isVi) "Chỉ trận Online mới cập nhật Elo & Danh hiệu"
-                        else "Only online matches update Elo & Rank",
+                        text = if (strings.isVi) "Trận Online & Bot Xếp hạng đều cập nhật Elo & Danh hiệu"
+                        else "Online & Ladder Bot matches share your Elo & Rank",
                         fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -395,13 +403,33 @@ private fun BigStatTile(
 fun SocialScreen(
     strings: LarpStrings,
     isSignedIn: Boolean,
+    currentUid: String,
     leaderboard: List<PublicProfile>,
+    friendships: List<Friendship> = emptyList(),
+    friendRequests: List<FriendRequest> = emptyList(),
+    onSendFriendRequest: (PublicProfile) -> Unit = {},
+    onAcceptFriendRequest: (FriendRequest) -> Unit = {},
+    onDeclineOrCancelRequest: (FriendRequest) -> Unit = {},
+    onRemoveFriend: (Friendship) -> Unit = {},
+    onChallengeOnline: () -> Unit = {},
     onRequireSignIn: () -> Unit
 ) {
     val accent = MaterialTheme.colorScheme.primary
+    var selectedTab by remember { mutableIntStateOf(0) } // 0=Friends, 1=Requests, 2=Leaderboard
     var query by remember { mutableStateOf("") }
-    val filtered = remember(leaderboard, query) {
-        val q = query.trim().lowercase()
+
+    val profilesByUid = remember(leaderboard) { leaderboard.associateBy { it.userId } }
+    val friendUids = remember(friendships, currentUid) {
+        friendships.map { it.friendUidFor(currentUid) }.toSet()
+    }
+    val incomingRequests = remember(friendRequests, currentUid) {
+        friendRequests.filter { it.toUid == currentUid && it.status == "PENDING" }
+    }
+    val outgoingRequests = remember(friendRequests, currentUid) {
+        friendRequests.filter { it.fromUid == currentUid && it.status == "PENDING" }
+    }
+    val filteredLeaderboard = remember(leaderboard, query) {
+        val q = query.trim().lowercase().removePrefix("@")
         if (q.isEmpty()) leaderboard
         else leaderboard.filter { it.usernameLower.contains(q) }
     }
@@ -438,6 +466,47 @@ fun SocialScreen(
             return@LazyColumn
         }
 
+        // 3-tab selector: Friends / Requests / Leaderboard
+        item {
+            val tabs = listOf(
+                if (strings.isVi) "Bạn bè (${friendships.size})" else "Friends (${friendships.size})",
+                if (strings.isVi) {
+                    if (incomingRequests.isNotEmpty()) "Lời mời (${incomingRequests.size})" else "Lời mời"
+                } else {
+                    if (incomingRequests.isNotEmpty()) "Requests (${incomingRequests.size})" else "Requests"
+                },
+                if (strings.isVi) "Xếp hạng" else "Ranks"
+            )
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(modifier = Modifier.fillMaxWidth().padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    tabs.forEachIndexed { idx, label ->
+                        val active = selectedTab == idx
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (active) accent else Color.Transparent,
+                            onClick = { selectedTab = idx },
+                            modifier = Modifier.weight(1f).height(48.dp).testTag("social_tab_$idx")
+                        ) {
+                            Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 4.dp)) {
+                                Text(
+                                    text = label,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    color = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         item {
             OutlinedTextField(
                 value = query,
@@ -446,70 +515,321 @@ fun SocialScreen(
                 placeholder = { Text(strings.searchPlayersHint) },
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth().testTag("social_search_input")
             )
         }
 
-        item {
-            Text(strings.leaderboard, style = MaterialTheme.typography.titleLarge)
-        }
-
-        if (filtered.isEmpty()) {
-            item {
-                Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxWidth()) {
-                    Text(
-                        text = if (strings.isVi) "Không tìm thấy người chơi." else "No matching players yet.",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(18.dp)
-                    )
-                }
-            }
-        } else {
-            itemsIndexed(filtered, key = { _, p -> p.userId }) { idx, p ->
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, if (idx == 0) ChampGold.copy(alpha = 0.6f) else MaterialTheme.colorScheme.outline),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            modifier = Modifier.size(34.dp).clip(CircleShape).background(if (idx == 0) ChampGold.copy(alpha = 0.22f) else accent.copy(alpha = 0.16f)),
-                            contentAlignment = Alignment.Center
-                        ) {
+        when (selectedTab) {
+            0 -> {
+                if (query.trim().isNotEmpty()) {
+                    item {
+                        Text(
+                            if (strings.isVi) "Kết quả tìm người chơi" else "Search Results",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    val candidates = filteredLeaderboard.filter { it.userId != currentUid }
+                    if (candidates.isEmpty()) {
+                        item {
                             Text(
-                                text = "#${idx + 1}",
-                                fontFamily = JetBrainsMonoFamily,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 12.sp,
-                                color = if (idx == 0) ChampGold else accent
+                                if (strings.isVi) "Không tìm thấy người chơi." else "No matching players found.",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f)) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text("@${p.username}", fontWeight = FontWeight.Bold)
-                                PlayerRankBadges(
-                                    elo = p.rapidRating.toInt(),
-                                    rankTitle = p.rankTitle,
-                                    hasBeatenAdmin = p.hasBeatenAdmin,
-                                    isAdminBadge = p.isAdminBadge
-                                )
-                                if (p.proBadge) {
-                                    Surface(shape = RoundedCornerShape(6.dp), color = ChampGold.copy(alpha = 0.2f)) {
-                                        Text("PRO", fontSize = 9.sp, fontWeight = FontWeight.ExtraBold, color = ChampGold, modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp))
+                    } else {
+                        items(candidates, key = { "srch_${it.userId}" }) { p ->
+                            val isFriend = p.userId in friendUids
+                            val incoming = incomingRequests.firstOrNull { it.fromUid == p.userId }
+                            val outgoing = outgoingRequests.firstOrNull { it.toUid == p.userId }
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = MaterialTheme.colorScheme.surface,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text("@${p.username}", fontWeight = FontWeight.Bold)
+                                        Text("${p.rapidRating} Elo", fontFamily = JetBrainsMonoFamily, fontSize = 12.sp, color = accent)
+                                    }
+                                    when {
+                                        isFriend -> Text(
+                                            if (strings.isVi) "Bạn bè" else "Friends",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = NeonGreen
+                                        )
+                                        incoming != null -> Button(
+                                            onClick = { onAcceptFriendRequest(incoming) },
+                                            shape = RoundedCornerShape(10.dp),
+                                            modifier = Modifier.height(48.dp)
+                                        ) {
+                                            Text(if (strings.isVi) "Đồng ý" else "Accept", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                        outgoing != null -> OutlinedButton(
+                                            onClick = { onDeclineOrCancelRequest(outgoing) },
+                                            shape = RoundedCornerShape(10.dp),
+                                            modifier = Modifier.height(48.dp)
+                                        ) {
+                                            Text(if (strings.isVi) "Đang chờ" else "Pending", fontSize = 12.sp)
+                                        }
+                                        else -> Button(
+                                            onClick = { onSendFriendRequest(p) },
+                                            shape = RoundedCornerShape(10.dp),
+                                            modifier = Modifier.height(48.dp).testTag("add_friend_${p.usernameLower}")
+                                        ) {
+                                            Icon(Icons.Rounded.PersonAdd, contentDescription = "Add friend", modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text(if (strings.isVi) "Thêm" else "Add", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                        }
                                     }
                                 }
                             }
-                            Text("W ${p.wins} • L ${p.losses} • D ${p.draws}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
+                    }
+                }
+
+                item {
+                    Text(
+                        if (strings.isVi) "Danh sách bạn bè" else "Your Friends",
+                        style = MaterialTheme.typography.titleLarge
+                    )
+                }
+                if (friendships.isEmpty()) {
+                    item {
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = if (strings.isVi) "Chưa có bạn bè nào. Hãy tìm @username ở trên hoặc qua tab Xếp hạng để kết bạn!"
+                                else "No friends yet. Search an @username above or visit Ranks to add friends!",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(18.dp)
+                            )
+                        }
+                    }
+                } else {
+                    items(friendships, key = { it.docId }) { fs ->
+                        val fUid = fs.friendUidFor(currentUid)
+                        val profile = profilesByUid[fUid]
+                        val fName = profile?.username?.ifBlank { null } ?: fs.friendUsernameFor(currentUid)
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, accent.copy(alpha = 0.35f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Text("@$fName", fontWeight = FontWeight.Bold)
+                                        if (profile != null) {
+                                            PlayerRankBadges(
+                                                elo = profile.rapidRating.toInt(),
+                                                rankTitle = profile.rankTitle,
+                                                hasBeatenAdmin = profile.hasBeatenAdmin,
+                                                isAdminBadge = profile.isAdminBadge
+                                            )
+                                        }
+                                    }
+                                    if (profile != null) {
+                                        Text(
+                                            "${profile.rapidRating} Elo • W ${profile.wins} / L ${profile.losses}",
+                                            fontSize = 12.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                                OutlinedButton(
+                                    onClick = onChallengeOnline,
+                                    shape = RoundedCornerShape(10.dp),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                    modifier = Modifier.height(48.dp)
+                                ) {
+                                    Text(if (strings.isVi) "Đấu" else "Play", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                }
+                                IconButton(onClick = { onRemoveFriend(fs) }) {
+                                    Icon(
+                                        Icons.Rounded.PersonRemove,
+                                        contentDescription = if (strings.isVi) "Hủy kết bạn" else "Remove friend",
+                                        tint = BlunderRed
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            1 -> {
+                item {
+                    Text(
+                        if (strings.isVi) "Lời mời đến (${incomingRequests.size})" else "Incoming Requests (${incomingRequests.size})",
+                        style = MaterialTheme.typography.titleLarge
+                    )
+                }
+                if (incomingRequests.isEmpty()) {
+                    item {
+                        Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxWidth()) {
+                            Text(
+                                text = if (strings.isVi) "Không có lời mời kết bạn nào." else "No incoming friend requests.",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(18.dp)
+                            )
+                        }
+                    }
+                } else {
+                    items(incomingRequests, key = { "in_${it.docId}" }) { req ->
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, accent.copy(alpha = 0.5f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("@${req.fromUsername}", fontWeight = FontWeight.Bold)
+                                    Text(
+                                        if (strings.isVi) "Muốn kết bạn với bạn" else "Wants to be your friend",
+                                        fontSize = 12.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                IconButton(onClick = { onAcceptFriendRequest(req) }) {
+                                    Icon(Icons.Rounded.Check, contentDescription = "Accept", tint = NeonGreen)
+                                }
+                                IconButton(onClick = { onDeclineOrCancelRequest(req) }) {
+                                    Icon(Icons.Rounded.Close, contentDescription = "Decline", tint = BlunderRed)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (outgoingRequests.isNotEmpty()) {
+                    item {
+                        Spacer(Modifier.height(4.dp))
                         Text(
-                            text = p.rapidRating.toString(),
-                            fontFamily = JetBrainsMonoFamily,
-                            fontWeight = FontWeight.ExtraBold,
-                            fontSize = 18.sp,
-                            color = accent
+                            if (strings.isVi) "Đã gửi (${outgoingRequests.size})" else "Sent Requests (${outgoingRequests.size})",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
                         )
+                    }
+                    items(outgoingRequests, key = { "out_${it.docId}" }) { req ->
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("@${req.toUsername}", fontWeight = FontWeight.Bold)
+                                    Text(
+                                        if (strings.isVi) "Đang chờ phản hồi..." else "Pending response...",
+                                        fontSize = 12.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                OutlinedButton(
+                                    onClick = { onDeclineOrCancelRequest(req) },
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.height(48.dp)
+                                ) {
+                                    Text(if (strings.isVi) "Hủy" else "Cancel", fontSize = 12.sp)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            else -> {
+                item {
+                    Text(strings.leaderboard, style = MaterialTheme.typography.titleLarge)
+                }
+
+                if (filteredLeaderboard.isEmpty()) {
+                    item {
+                        Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxWidth()) {
+                            Text(
+                                text = if (strings.isVi) "Không tìm thấy người chơi." else "No matching players yet.",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(18.dp)
+                            )
+                        }
+                    }
+                } else {
+                    itemsIndexed(filteredLeaderboard, key = { _, p -> p.userId }) { idx, p ->
+                        val isMe = p.userId == currentUid
+                        val isFriend = p.userId in friendUids
+                        val incoming = incomingRequests.firstOrNull { it.fromUid == p.userId }
+                        val outgoing = outgoingRequests.firstOrNull { it.toUid == p.userId }
+
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, if (idx == 0) ChampGold.copy(alpha = 0.6f) else MaterialTheme.colorScheme.outline),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Box(
+                                    modifier = Modifier.size(34.dp).clip(CircleShape).background(if (idx == 0) ChampGold.copy(alpha = 0.22f) else accent.copy(alpha = 0.16f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "#${idx + 1}",
+                                        fontFamily = JetBrainsMonoFamily,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 12.sp,
+                                        color = if (idx == 0) ChampGold else accent
+                                    )
+                                }
+                                Spacer(Modifier.width(10.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                        Text("@${p.username}", fontWeight = FontWeight.Bold, maxLines = 1)
+                                        PlayerRankBadges(
+                                            elo = p.rapidRating.toInt(),
+                                            rankTitle = p.rankTitle,
+                                            hasBeatenAdmin = p.hasBeatenAdmin,
+                                            isAdminBadge = p.isAdminBadge
+                                        )
+                                        if (p.proBadge) {
+                                            Surface(shape = RoundedCornerShape(6.dp), color = ChampGold.copy(alpha = 0.2f)) {
+                                                Text("PRO", fontSize = 9.sp, fontWeight = FontWeight.ExtraBold, color = ChampGold, modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp))
+                                            }
+                                        }
+                                    }
+                                    Text("W ${p.wins} • L ${p.losses} • D ${p.draws}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                Text(
+                                    text = p.rapidRating.toString(),
+                                    fontFamily = JetBrainsMonoFamily,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 16.sp,
+                                    color = accent
+                                )
+                                if (!isMe && !isFriend && outgoing == null) {
+                                    Spacer(Modifier.width(4.dp))
+                                    IconButton(
+                                        onClick = {
+                                            if (incoming != null) onAcceptFriendRequest(incoming)
+                                            else onSendFriendRequest(p)
+                                        }
+                                    ) {
+                                        Icon(
+                                            imageVector = if (incoming != null) Icons.Rounded.Check else Icons.Rounded.PersonAdd,
+                                            contentDescription = if (incoming != null) "Accept friend request" else "Add friend",
+                                            tint = if (incoming != null) NeonGreen else accent
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }

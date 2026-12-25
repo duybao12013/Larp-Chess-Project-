@@ -403,9 +403,9 @@ fun AdminConsoleScreen(
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
                             text = if (strings.isVi) {
-                                "Đã mở khóa Admin không cần email! Mọi gói Style Pack, Âm thanh tùy chỉnh & giao diện Pro đã mở ngay lập tức. Để đồng bộ mã và Free Trial toàn server, hãy đăng nhập tài khoản Admin (User:Pass) có UID trong mục admins/{uid} trên Firestore."
+                                "Đã mở khóa Admin cục bộ! Mọi gói Style Pack, Âm thanh tùy chỉnh & giao diện Pro đã mở ngay lập tức. Để tạo mã và bật Free Trial toàn server, hãy đăng nhập tài khoản Admin (Larp)."
                             } else {
-                                "Admin unlocked without any email login! All Style Packs, Custom Sounds & Pro themes are active immediately. For server-wide Free Trials & live codes, sign in with any Admin User:Pass account whose UID is listed under admins/{uid} in Firestore."
+                                "Admin unlocked locally! All Style Packs, Custom Sounds & Pro themes are active immediately. For server-wide Free Trials & live codes, sign in with your dedicated Admin account (Larp)."
                             },
                             color = ChampGold,
                             fontWeight = FontWeight.SemiBold,

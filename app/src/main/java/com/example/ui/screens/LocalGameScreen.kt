@@ -63,6 +63,7 @@ import com.example.chess.ChessMove
 import com.example.chess.CoachMood
 import com.example.chess.GameStatus
 import com.example.chess.MoveClassification
+import com.example.chess.OnlineEloOutcome
 import com.example.chess.PieceColor
 import com.example.chess.PieceType
 import com.example.chess.Square
@@ -74,9 +75,12 @@ import com.example.ui.SfxType
 import com.example.ui.components.AvatarImage
 import com.example.ui.components.ChessBoardView
 import com.example.ui.components.CoachReactionBar
+import com.example.ui.components.RankTitleChip
 import com.example.ui.theme.BlunderRed
 import com.example.ui.theme.BrilliantTeal
+import com.example.ui.theme.ChampGold
 import com.example.ui.theme.JetBrainsMonoFamily
+import com.example.ui.theme.NeonGreen
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -109,7 +113,8 @@ fun LocalGameScreen(
         timeControlKey: String,
         outcomeForUser: Int,
         movesSan: String,
-        finalFen: String
+        finalFen: String,
+        onEloSettled: (OnlineEloOutcome) -> Unit
     ) -> Unit
 ) {
     BackHandler(onBack = onBack)
@@ -138,6 +143,9 @@ fun LocalGameScreen(
     var savedOnce by remember { mutableStateOf(false) }
     var hintMove by remember { mutableStateOf<Pair<Square, Square>?>(null) }
     var aiThinking by remember { mutableStateOf(false) }
+    var premove by remember { mutableStateOf<Pair<Square, Square>?>(null) }
+    var premoveSelectedSq by remember { mutableStateOf<Square?>(null) }
+    var rankedOutcome by remember { mutableStateOf<OnlineEloOutcome?>(null) }
 
     var whiteClockMs by remember { mutableLongStateOf(if (timeControlSec > 0) timeControlSec * 1000L else -1L) }
     var blackClockMs by remember { mutableLongStateOf(if (timeControlSec > 0) timeControlSec * 1000L else -1L) }
@@ -190,7 +198,7 @@ fun LocalGameScreen(
         }
         coachLine = BotCatalog.coachLineFor(coach, coachMood, strings.isVi)
         onGameFinished(
-            if (vsAi) "AI (${bot.displayName})" else "PASS_AND_PLAY",
+            if (vsAi) "Ladder (${bot.displayName})" else "PASS_AND_PLAY",
             whiteLabel,
             blackLabel,
             resultStr,
@@ -199,7 +207,9 @@ fun LocalGameScreen(
             outcome,
             movesSan.joinToString(" "),
             ChessEngine.toFen(state)
-        )
+        ) { settled ->
+            rankedOutcome = settled
+        }
     }
 
     fun executeMove(move: ChessMove, isOpponentMove: Boolean = false) {
@@ -216,7 +226,8 @@ fun LocalGameScreen(
         legalTargets = emptySet()
         hintMove = null
         status = nextStatus
-        val useWittyMove = activeStylePack == LarpStylePack.WITTY_ALIEN && prefs.wittySoundEnabled
+        val useWittyMove = !isOpponentMove && activeStylePack == LarpStylePack.WITTY_ALIEN && prefs.wittySoundEnabled
+        val useLevyMove = !isOpponentMove && activeStylePack == LarpStylePack.LEVY_ROZMAN && prefs.levySoundEnabled
         feedback.playMove(
             prefs.soundEnabled,
             prefs.vibrationEnabled,
@@ -225,8 +236,9 @@ fun LocalGameScreen(
             isCastle = move.isCastleKingSide || move.isCastleQueenSide,
             isPromotion = move.promotion != null,
             isOpponent = isOpponentMove,
-            customMoveSoundPath = if (allowCustomSounds) prefs.customMoveSoundPath else "",
-            useWittyAlienMove = useWittyMove
+            customMoveSoundPath = if (!isOpponentMove && allowCustomSounds) prefs.customMoveSoundPath else "",
+            useWittyAlienMove = useWittyMove,
+            useLevyMove = useLevyMove
         )
         if (!nextStatus.isGameOver && !isOpponentMove && prefs.coachEnabled) {
             when (activeStylePack) {
@@ -294,6 +306,25 @@ fun LocalGameScreen(
         }
     }
 
+    // Auto-execute queued premove once it becomes the player's turn
+    LaunchedEffect(state, isUserTurn, isGameOver) {
+        if (isGameOver) {
+            premove = null
+            premoveSelectedSq = null
+            return@LaunchedEffect
+        }
+        val pm = premove
+        if (isUserTurn && pm != null) {
+            premove = null
+            premoveSelectedSq = null
+            val candidates = ChessEngine.generateLegalMovesForSquare(state, pm.first).filter { it.to == pm.second }
+            val chosen = candidates.firstOrNull { it.promotion == PieceType.QUEEN } ?: candidates.firstOrNull()
+            if (chosen != null) {
+                executeMove(chosen, isOpponentMove = false)
+            }
+        }
+    }
+
     // AI move trigger
     LaunchedEffect(state, vsAi, isGameOver) {
         if (vsAi && !isGameOver && state.turn != userColor) {
@@ -341,12 +372,21 @@ fun LocalGameScreen(
             IconButton(onClick = onBack) {
                 Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
             }
-            Text(
-                text = if (vsAi) "${bot.displayName} • ${bot.elo}"
-                else strings.passAndPlay,
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                modifier = Modifier.weight(1f)
-            )
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                if (vsAi) {
+                    RankTitleChip(badge = bot.rankBadge())
+                }
+                Text(
+                    text = if (vsAi) "${bot.displayName} • ${bot.elo}"
+                    else strings.passAndPlay,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    maxLines = 1
+                )
+            }
             if (!prefs.coachEnabled) {
                 TextButton(onClick = { onSetCoachEnabled(true) }) {
                     Text(if (strings.isVi) "HLV" else "Coach", fontSize = 12.sp, fontWeight = FontWeight.Bold)
@@ -416,19 +456,58 @@ fun LocalGameScreen(
             LarpStylePack.LEVY_ROZMAN -> Color(0xFF9B5CFF)
             LarpStylePack.NONE -> null
         }
+        val packPieceVariant = when (activeStylePack) {
+            LarpStylePack.WITTY_ALIEN -> prefs.wittyPieceStyle
+            LarpStylePack.LEVY_ROZMAN -> prefs.levyPieceStyle
+            LarpStylePack.BOBBY_FISCHER -> prefs.fischerPieceStyle
+            LarpStylePack.NONE -> 0
+        }
         ChessBoardView(
             state = state,
             boardTheme = prefs.boardTheme,
             pieceStyle = prefs.pieceStyle,
             flipped = flipped,
-            selectedSquare = selectedSq,
-            legalTargets = legalTargets,
+            selectedSquare = if (isUserTurn) selectedSq else premoveSelectedSq,
+            legalTargets = if (isUserTurn) legalTargets else emptySet(),
             lastMove = hintMove ?: lastMove,
             showLegalHints = prefs.showLegalMoves,
             customMoveBadge = packBadgePair,
             customMoveBadgeColor = packBadgeColor,
-            interactive = isUserTurn && !isGameOver && !aiThinking,
+            interactive = !isGameOver,
+            activeStylePack = activeStylePack,
+            packPieceVariant = packPieceVariant,
+            premove = premove,
             onSquareClick = { sq ->
+                if (!isUserTurn) {
+                    // Premove queueing during opponent turn
+                    val existing = premove
+                    if (existing != null && (existing.first == sq || existing.second == sq) && premoveSelectedSq == null) {
+                        premove = null
+                        return@ChessBoardView
+                    }
+                    val pSel = premoveSelectedSq
+                    if (pSel != null) {
+                        val targetPiece = state.pieceAt(sq)
+                        if (sq == pSel) {
+                            premoveSelectedSq = null
+                        } else if (targetPiece != null && targetPiece.color == userColor) {
+                            premoveSelectedSq = sq
+                        } else {
+                            premove = pSel to sq
+                            premoveSelectedSq = null
+                            feedback.playEffect(SfxType.PREMOVE, prefs.soundEnabled, prefs.vibrationEnabled)
+                        }
+                        return@ChessBoardView
+                    }
+                    val clicked = state.pieceAt(sq)
+                    if (clicked != null && clicked.color == userColor) {
+                        premoveSelectedSq = sq
+                    } else {
+                        premove = null
+                        premoveSelectedSq = null
+                    }
+                    return@ChessBoardView
+                }
                 val sel = selectedSq
                 if (sel != null) {
                     val candidates = ChessEngine.generateLegalMovesForSquare(state, sel).filter { it.to == sq }
@@ -451,6 +530,16 @@ fun LocalGameScreen(
                 }
             }
         )
+        if (premove != null && !isGameOver) {
+            Text(
+                text = if (strings.isVi) "Đã đặt trước: ${premove!!.first.toAlgebraic()} → ${premove!!.second.toAlgebraic()} (chạm để hủy)"
+                else "Premove queued: ${premove!!.first.toAlgebraic()} → ${premove!!.second.toAlgebraic()} (tap square to cancel)",
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = Color(0xFFF59E0B),
+                modifier = Modifier.clickable { premove = null; premoveSelectedSq = null }.padding(horizontal = 4.dp)
+            )
+        }
 
         // Bottom Player Bar
         PlayerStrip(
@@ -516,6 +605,50 @@ fun LocalGameScreen(
             ) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(resultTitle, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
+                    rankedOutcome?.let { eloRes ->
+                        val positive = eloRes.delta >= 0
+                        val deltaColor = if (positive) NeonGreen else BlunderRed
+                        val deltaStr = if (positive) "+${eloRes.delta}" else "${eloRes.delta}"
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = deltaColor.copy(alpha = 0.14f),
+                            border = BorderStroke(1.dp, deltaColor.copy(alpha = 0.45f)),
+                            modifier = Modifier.fillMaxWidth().testTag("ranked_bot_elo_banner")
+                        ) {
+                            Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = if (strings.isVi) "Elo Xếp hạng: ${eloRes.oldElo} → ${eloRes.newElo}"
+                                        else "Ranked Elo: ${eloRes.oldElo} → ${eloRes.newElo}",
+                                        fontFamily = JetBrainsMonoFamily,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 13.sp,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = deltaStr,
+                                        fontFamily = JetBrainsMonoFamily,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        fontSize = 16.sp,
+                                        color = deltaColor
+                                    )
+                                }
+                                if (eloRes.newlyUnlockedTitle != null) {
+                                    Text(
+                                        text = if (strings.isVi) "Mở khóa danh hiệu mới: ${eloRes.newlyUnlockedTitle}!"
+                                        else "Unlocked new title: ${eloRes.newlyUnlockedTitle}!",
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 12.sp,
+                                        color = ChampGold
+                                    )
+                                }
+                            }
+                        }
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                         Button(
                             onClick = { onAnalyzeGame(movesSan.toList(), whiteLabel, blackLabel) },
@@ -541,6 +674,9 @@ fun LocalGameScreen(
                                 resignedBy = null
                                 timedOutColor = null
                                 savedOnce = false
+                                premove = null
+                                premoveSelectedSq = null
+                                rankedOutcome = null
                                 whiteClockMs = if (timeControlSec > 0) timeControlSec * 1000L else -1L
                                 blackClockMs = if (timeControlSec > 0) timeControlSec * 1000L else -1L
                                 whiteTenSecWarned = false

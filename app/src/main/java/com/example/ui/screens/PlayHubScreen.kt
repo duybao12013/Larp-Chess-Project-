@@ -53,6 +53,7 @@ import com.example.data.OnlineMatch
 import com.example.ui.LarpStrings
 import com.example.ui.components.AvatarImage
 import com.example.ui.components.BotOrAvatarPickerSheet
+import com.example.ui.components.RankTitleChip
 import com.example.ui.theme.BrilliantTeal
 import com.example.ui.theme.ChampGold
 import com.example.ui.theme.ElectricBlue
@@ -125,21 +126,29 @@ fun PlayHubScreen(
                             Icon(Icons.Rounded.SmartToy, contentDescription = null, tint = accent)
                         }
                         Spacer(Modifier.width(12.dp))
-                        Column {
-                            Text(strings.playVsAi, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
-                            Text(strings.playVsAiSub, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (strings.isVi) "Bot Xếp hạng (Ladder)" else "Ladder Bots (Ranked)",
+                                style = MaterialTheme.typography.titleLarge,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = if (strings.isVi) "Dùng chung Elo & Hạng với đấu Online" else "Same Elo & Rank titles as Online matches",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = accent
+                            )
                         }
                     }
 
                     Text(
-                        if (strings.isVi) "Đối thủ Bot (${BotCatalog.bots.size})" else "Opponent Bot (${BotCatalog.bots.size})",
+                        if (strings.isVi) "Đối thủ Xếp hạng (${BotCatalog.bots.size})" else "Ranked Opponent (${BotCatalog.bots.size})",
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Surface(
                         shape = RoundedCornerShape(16.dp),
                         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                        border = BorderStroke(1.dp, accent.copy(alpha = 0.45f)),
+                        border = BorderStroke(1.dp, selectedBot.rankBadge().color.copy(alpha = 0.55f)),
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable { showBotPicker = true }
@@ -153,12 +162,12 @@ fun PlayHubScreen(
                                 resId = selectedBot.avatarRes,
                                 contentDescription = selectedBot.displayName,
                                 size = 56.dp,
-                                borderColor = if (selectedBot.category == BotCategory.COACH) ChampGold else accent,
+                                borderColor = if (selectedBot.category == BotCategory.COACH) ChampGold else selectedBot.rankBadge().color,
                                 borderWidth = 2.dp,
                                 shape = if (selectedBot.category == BotCategory.ENGINE) RoundedCornerShape(14.dp) else androidx.compose.foundation.shape.CircleShape
                             )
                             Spacer(Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Text(
                                         text = selectedBot.displayName,
@@ -166,13 +175,16 @@ fun PlayHubScreen(
                                         color = MaterialTheme.colorScheme.onSurface,
                                         maxLines = 1
                                     )
-                                    Surface(shape = RoundedCornerShape(6.dp), color = accent.copy(alpha = 0.2f)) {
+                                }
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    RankTitleChip(badge = selectedBot.rankBadge())
+                                    Surface(shape = RoundedCornerShape(6.dp), color = selectedBot.rankBadge().color.copy(alpha = 0.18f)) {
                                         Text(
-                                            text = "${selectedBot.elo}",
+                                            text = "${selectedBot.elo} Elo",
                                             fontFamily = JetBrainsMonoFamily,
                                             fontSize = 11.sp,
                                             fontWeight = FontWeight.Bold,
-                                            color = accent,
+                                            color = selectedBot.rankBadge().color,
                                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
                                         )
                                     }
@@ -467,7 +479,7 @@ fun PlayHubScreen(
 
     if (showBotPicker) {
         BotOrAvatarPickerSheet(
-            title = if (strings.isVi) "Chọn Bot & Huấn luyện viên" else "Choose Bot Opponent",
+            title = if (strings.isVi) "Chọn Bot Xếp hạng & Huấn luyện viên" else "Choose Ladder Bot or Coach",
             isVi = strings.isVi,
             isAvatarMode = false,
             selectedId = selectedBot.id,

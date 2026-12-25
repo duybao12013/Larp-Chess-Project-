@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -27,6 +28,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -49,6 +51,7 @@ import com.example.chess.EloRatingSystem
 import com.example.chess.GameStatus
 import com.example.chess.OnlineEloOutcome
 import com.example.chess.PieceColor
+import com.example.chess.PieceType
 import com.example.chess.Square
 import com.example.data.AppPreferences
 import com.example.data.FirestoreRepository
@@ -92,6 +95,8 @@ fun OnlineGameScreen(
     var settledOutcome by remember(matchId) { mutableStateOf<OnlineEloOutcome?>(null) }
     var lastObservedMoveCount by remember(matchId) { mutableStateOf(-1) }
     var lastObservedStatus by remember(matchId) { mutableStateOf("") }
+    var premove by remember(matchId) { mutableStateOf<Pair<Square, Square>?>(null) }
+    var premoveSelectedSq by remember(matchId) { mutableStateOf<Square?>(null) }
 
     val m = match
     LaunchedEffect(m?.whiteUid) {
@@ -118,8 +123,9 @@ fun OnlineGameScreen(
                     isCapture = false,
                     isCheck = st == GameStatus.CHECK || st.isGameOver,
                     isOpponent = true,
-                    customMoveSoundPath = if (allowCustomSounds) prefs.customMoveSoundPath else "",
-                    useWittyAlienMove = activeStylePack == LarpStylePack.WITTY_ALIEN && prefs.wittySoundEnabled
+                    customMoveSoundPath = "",
+                    useWittyAlienMove = false,
+                    useLevyMove = false
                 )
             }
         }
@@ -274,18 +280,108 @@ fun OnlineGameScreen(
             advantage = 0
         )
 
+        // Auto-execute queued premove when it becomes my turn
+        LaunchedEffect(m.fen, isMyTurn, m.status) {
+            if (m.status != "ACTIVE") {
+                premove = null
+                premoveSelectedSq = null
+                return@LaunchedEffect
+            }
+            val pm = premove
+            if (isMyTurn && pm != null) {
+                premove = null
+                premoveSelectedSq = null
+                val candidates = ChessEngine.generateLegalMovesForSquare(state, pm.first).filter { it.to == pm.second }
+                val move = candidates.firstOrNull { it.promotion == PieceType.QUEEN } ?: candidates.firstOrNull()
+                if (move != null) {
+                    val next = ChessEngine.applyMove(state, move)
+                    val st = ChessEngine.gameStatus(next)
+                    val nextFen = ChessEngine.toFen(next)
+                    val allUci = (if (m.movesUci.isBlank()) move.toUci() else "${m.movesUci} ${move.toUci()}")
+                    val winnerUid = when (st) {
+                        GameStatus.CHECKMATE_WHITE_WINS -> m.whiteUid
+                        GameStatus.CHECKMATE_BLACK_WINS -> m.guestUid
+                        else -> ""
+                    }
+                    feedback.playMove(
+                        prefs.soundEnabled,
+                        prefs.vibrationEnabled,
+                        isCapture = move.isCapture,
+                        isCheck = st == GameStatus.CHECK || st.isGameOver,
+                        isCastle = move.isCastleKingSide || move.isCastleQueenSide,
+                        isPromotion = move.promotion != null,
+                        isOpponent = false,
+                        customMoveSoundPath = if (allowCustomSounds) prefs.customMoveSoundPath else "",
+                        useWittyAlienMove = activeStylePack == LarpStylePack.WITTY_ALIEN && prefs.wittySoundEnabled,
+                        useLevyMove = activeStylePack == LarpStylePack.LEVY_ROZMAN && prefs.levySoundEnabled
+                    )
+                    scope.launch {
+                        repo.submitOnlineMove(
+                            matchId = m.docId,
+                            newFen = nextFen,
+                            movesUci = allUci,
+                            lastMoveUci = move.toUci(),
+                            nextTurn = next.turn.name,
+                            whiteRemainingMs = m.whiteRemainingMs,
+                            blackRemainingMs = m.blackRemainingMs,
+                            isFinished = st.isGameOver,
+                            winnerUid = winnerUid,
+                            resultReason = if (st.isGameOver) st.name else ""
+                        )
+                    }
+                }
+            }
+        }
+
+        val packPieceVariant = when (activeStylePack) {
+            LarpStylePack.WITTY_ALIEN -> prefs.wittyPieceStyle
+            LarpStylePack.LEVY_ROZMAN -> prefs.levyPieceStyle
+            LarpStylePack.BOBBY_FISCHER -> prefs.fischerPieceStyle
+            LarpStylePack.NONE -> 0
+        }
         ChessBoardView(
             state = state,
             boardTheme = prefs.boardTheme,
             pieceStyle = prefs.pieceStyle,
             flipped = flipped,
-            selectedSquare = selectedSq,
-            legalTargets = legalTargets,
+            selectedSquare = if (isMyTurn) selectedSq else premoveSelectedSq,
+            legalTargets = if (isMyTurn) legalTargets else emptySet(),
             lastMove = lastPair,
             showLegalHints = prefs.showLegalMoves,
-            interactive = isMyTurn,
+            interactive = m.status == "ACTIVE",
+            activeStylePack = activeStylePack,
+            packPieceVariant = packPieceVariant,
+            premove = premove,
             onSquareClick = { sq ->
-                if (!isMyTurn) return@ChessBoardView
+                if (!isMyTurn) {
+                    val existing = premove
+                    if (existing != null && (existing.first == sq || existing.second == sq) && premoveSelectedSq == null) {
+                        premove = null
+                        return@ChessBoardView
+                    }
+                    val pSel = premoveSelectedSq
+                    if (pSel != null) {
+                        val tp = state.pieceAt(sq)
+                        if (sq == pSel) {
+                            premoveSelectedSq = null
+                        } else if (tp != null && tp.color == myColor) {
+                            premoveSelectedSq = sq
+                        } else {
+                            premove = pSel to sq
+                            premoveSelectedSq = null
+                            feedback.playEffect(SfxType.PREMOVE, prefs.soundEnabled, prefs.vibrationEnabled)
+                        }
+                        return@ChessBoardView
+                    }
+                    val pc = state.pieceAt(sq)
+                    if (pc != null && pc.color == myColor) {
+                        premoveSelectedSq = sq
+                    } else {
+                        premove = null
+                        premoveSelectedSq = null
+                    }
+                    return@ChessBoardView
+                }
                 val sel = selectedSq
                 if (sel != null) {
                     val move = ChessEngine.generateLegalMovesForSquare(state, sel).firstOrNull { it.to == sq }
@@ -302,6 +398,7 @@ fun OnlineGameScreen(
                         selectedSq = null
                         legalTargets = emptySet()
                         val useWittyMove = activeStylePack == LarpStylePack.WITTY_ALIEN && prefs.wittySoundEnabled
+                        val useLevyMove = activeStylePack == LarpStylePack.LEVY_ROZMAN && prefs.levySoundEnabled
                         feedback.playMove(
                             prefs.soundEnabled,
                             prefs.vibrationEnabled,
@@ -309,8 +406,10 @@ fun OnlineGameScreen(
                             isCheck = st == GameStatus.CHECK || st.isGameOver,
                             isCastle = move.isCastleKingSide || move.isCastleQueenSide,
                             isPromotion = move.promotion != null,
+                            isOpponent = false,
                             customMoveSoundPath = if (allowCustomSounds) prefs.customMoveSoundPath else "",
-                            useWittyAlienMove = useWittyMove
+                            useWittyAlienMove = useWittyMove,
+                            useLevyMove = useLevyMove
                         )
                         if (st.isGameOver) {
                             if (winnerUid == currentUid) {
@@ -352,6 +451,19 @@ fun OnlineGameScreen(
                 }
             }
         )
+        if (premove != null && m.status == "ACTIVE") {
+            Text(
+                text = if (strings.isVi) "Đã đặt trước: ${premove!!.first.toAlgebraic()} → ${premove!!.second.toAlgebraic()} (chạm để hủy)"
+                else "Premove queued: ${premove!!.first.toAlgebraic()} → ${premove!!.second.toAlgebraic()} (tap to cancel)",
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = Color(0xFFF59E0B),
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .clickable { premove = null; premoveSelectedSq = null }
+                    .padding(horizontal = 4.dp, vertical = 8.dp)
+            )
+        }
 
         val userAvatarRes = remember(prefs.selectedAvatarId) { BotCatalog.findAvatarRes(prefs.selectedAvatarId) }
         PlayerStrip(

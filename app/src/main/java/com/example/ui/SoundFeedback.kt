@@ -121,14 +121,18 @@ class ChessFeedback(private val context: Context) {
         isPromotion: Boolean = false,
         isOpponent: Boolean = false,
         customMoveSoundPath: String = "",
-        useWittyAlienMove: Boolean = false
+        useWittyAlienMove: Boolean = false,
+        useLevyMove: Boolean = false
     ) {
         if (soundEnabled) {
+            val allowPackOrCustom = !isOpponent
             when {
-                customMoveSoundPath.isNotBlank() && File(customMoveSoundPath).exists() ->
+                allowPackOrCustom && customMoveSoundPath.isNotBlank() && File(customMoveSoundPath).exists() ->
                     playVoiceFile(customMoveSoundPath, 0.95f)
-                useWittyAlienMove ->
+                allowPackOrCustom && useWittyAlienMove ->
                     playVoiceRaw(R.raw.witty_alien_move, 0.95f)
+                allowPackOrCustom && useLevyMove ->
+                    playVoiceRaw(R.raw.levy_move_rook, 0.95f)
                 else -> {
                     val type = when {
                         isCheck -> SfxType.CHECK

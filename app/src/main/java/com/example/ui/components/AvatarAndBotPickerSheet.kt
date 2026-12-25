@@ -82,6 +82,8 @@ fun BotOrAvatarPickerSheet(
             it.displayName.lowercase().contains(q) ||
                 it.bioEn.lowercase().contains(q) ||
                 it.style.labelEn.lowercase().contains(q) ||
+                it.rankBadge().code.lowercase().contains(q) ||
+                it.rankBadge().labelEn.lowercase().contains(q) ||
                 it.elo.toString().contains(q)
         }
     }
@@ -148,7 +150,7 @@ fun BotOrAvatarPickerSheet(
                 },
                 placeholder = {
                     Text(
-                        if (isVi) "Tìm bot, cấp độ, Elo..." else "Search bot, level, Elo...",
+                        if (isVi) "Tìm bot, hạng, Elo..." else "Search bot, rank, Elo...",
                         maxLines = 1
                     )
                 },
@@ -260,18 +262,25 @@ fun BotOrAvatarPickerSheet(
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 if (!isAvatarMode) {
-                                    Surface(
-                                        shape = RoundedCornerShape(6.dp),
-                                        color = ringColor.copy(alpha = 0.18f)
+                                    val badge = bot.rankBadge()
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
-                                        Text(
-                                            text = "${bot.elo}",
-                                            fontFamily = JetBrainsMonoFamily,
-                                            fontSize = 10.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = if (isSelected) accent else MaterialTheme.colorScheme.onSurface,
-                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
-                                        )
+                                        RankTitleChip(badge = badge)
+                                        Surface(
+                                            shape = RoundedCornerShape(6.dp),
+                                            color = badge.color.copy(alpha = 0.16f)
+                                        ) {
+                                            Text(
+                                                text = "${bot.elo}",
+                                                fontFamily = JetBrainsMonoFamily,
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (isSelected) accent else badge.color,
+                                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                            )
+                                        }
                                     }
                                 }
                             }

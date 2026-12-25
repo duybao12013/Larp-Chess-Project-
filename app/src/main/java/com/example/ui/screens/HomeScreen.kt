@@ -118,6 +118,28 @@ fun HomeScreen(
     val startingTierChosen = cloudProfile?.startingTierChosen ?: prefs.guestSkillTier.isNotBlank()
     val selectedAvatarRes = BotCatalog.findAvatarRes(prefs.selectedAvatarId)
 
+    if (hasPremiumAccess && prefs.activeStylePack == com.example.data.LarpStylePack.WITTY_ALIEN) {
+        WittyAlienHomeScreen(
+            strings = strings,
+            prefs = prefs,
+            cloudProfile = cloudProfile,
+            globalTrial = globalTrial,
+            isSignedIn = isSignedIn,
+            isAdmin = isAdmin,
+            onPlayNow = onPlayNow,
+            onSignInClick = onSignInClick,
+            onProfileClick = onProfileClick,
+            onOpenPuzzles = onOpenPuzzles,
+            onOpenAnalysis = onOpenAnalysis,
+            onOpenLessons = onOpenLessons,
+            onOpenStore = onOpenStore,
+            onOpenSearch = onOpenSearch,
+            onOpenSettings = onOpenSettings,
+            onOpenStats = onOpenStats
+        )
+        return
+    }
+
     val pagerState = rememberPagerState(pageCount = { 4 })
 
     LazyColumn(

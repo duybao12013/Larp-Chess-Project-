@@ -32,6 +32,7 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -56,6 +57,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.chess.ChessAiAndAnalyzer
 import com.example.chess.ChessContent
 import com.example.data.AccountAuthHelper
+import com.example.data.LarpStylePack
 import com.example.data.WallpaperTheme
 import com.example.ui.AppRoute
 import com.example.ui.LarpChessViewModel
@@ -195,6 +197,8 @@ fun LarpChessApp(vm: LarpChessViewModel = viewModel()) {
     val leaderboard by vm.leaderboard.collectAsStateWithLifecycle()
     val openMatches by vm.openMatches.collectAsStateWithLifecycle()
     val myMatches by vm.myMatches.collectAsStateWithLifecycle()
+    val friendRequests by vm.friendRequests.collectAsStateWithLifecycle()
+    val friendships by vm.friendships.collectAsStateWithLifecycle()
     val adminCodes by vm.adminCodes.collectAsStateWithLifecycle()
     val showAuthSheet by vm.showAuthSheet.collectAsStateWithLifecycle()
     val showUsernameDialog by vm.showUsernameDialog.collectAsStateWithLifecycle()
@@ -273,6 +277,17 @@ fun LarpChessApp(vm: LarpChessViewModel = viewModel()) {
             Triple(AppRoute.Settings, strings.navMore, Icons.Rounded.Menu to Icons.Outlined.Menu)
         )
 
+        val isWittyCosmic = effectivePack == LarpStylePack.WITTY_ALIEN && prefs.darkMode
+        val navContainerColor = when {
+            isWittyCosmic -> Color(0xFF0A0618)
+            prefs.darkMode -> Color(0xFF101512)
+            else -> MaterialTheme.colorScheme.surface
+        }
+        val navSelectedIconColor = if (isWittyCosmic) Color(0xFFA855F7) else accent
+        val navSelectedTextColor = if (isWittyCosmic) Color(0xFFC084FC) else accent
+        val navIndicatorColor = if (isWittyCosmic) Color(0xFF6B2CF5).copy(alpha = 0.28f) else accent.copy(alpha = 0.16f)
+        val navUnselectedColor = if (isWittyCosmic) Color(0xFFC4BBD6) else MaterialTheme.colorScheme.onSurfaceVariant
+
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
@@ -287,7 +302,7 @@ fun LarpChessApp(vm: LarpChessViewModel = viewModel()) {
                 bottomBar = {
                     if (showNavChrome && !useRail) {
                         NavigationBar(
-                            containerColor = if (prefs.darkMode) Color(0xFF101512) else MaterialTheme.colorScheme.surface,
+                            containerColor = navContainerColor,
                             tonalElevation = 0.dp
                         ) {
                             navTabs.forEach { (dest, label, icons) ->
@@ -311,11 +326,11 @@ fun LarpChessApp(vm: LarpChessViewModel = viewModel()) {
                                         )
                                     },
                                     colors = NavigationBarItemDefaults.colors(
-                                        selectedIconColor = accent,
-                                        selectedTextColor = accent,
-                                        indicatorColor = accent.copy(alpha = 0.16f),
-                                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                        selectedIconColor = navSelectedIconColor,
+                                        selectedTextColor = navSelectedTextColor,
+                                        indicatorColor = navIndicatorColor,
+                                        unselectedIconColor = navUnselectedColor,
+                                        unselectedTextColor = navUnselectedColor
                                     ),
                                     modifier = Modifier.testTag("nav_${dest::class.simpleName?.lowercase()}")
                                 )
@@ -331,7 +346,7 @@ fun LarpChessApp(vm: LarpChessViewModel = viewModel()) {
                 ) {
                     if (showNavChrome && useRail) {
                         NavigationRail(
-                            containerColor = if (prefs.darkMode) Color(0xFF101512) else MaterialTheme.colorScheme.surface
+                            containerColor = navContainerColor
                         ) {
                             navTabs.forEach { (dest, label, icons) ->
                                 val selected = route == dest
@@ -339,7 +354,14 @@ fun LarpChessApp(vm: LarpChessViewModel = viewModel()) {
                                     selected = selected,
                                     onClick = { route = dest },
                                     icon = { Icon(if (selected) icons.first else icons.second, contentDescription = label) },
-                                    label = { Text(label, maxLines = 1) }
+                                    label = { Text(label, maxLines = 1) },
+                                    colors = NavigationRailItemDefaults.colors(
+                                        selectedIconColor = navSelectedIconColor,
+                                        selectedTextColor = navSelectedTextColor,
+                                        indicatorColor = navIndicatorColor,
+                                        unselectedIconColor = navUnselectedColor,
+                                        unselectedTextColor = navUnselectedColor
+                                    )
                                 )
                             }
                         }
@@ -448,7 +470,15 @@ fun LarpChessApp(vm: LarpChessViewModel = viewModel()) {
                         AppRoute.Social -> SocialScreen(
                             strings = strings,
                             isSignedIn = isSignedIn,
+                            currentUid = firebaseUser?.uid ?: "",
                             leaderboard = leaderboard,
+                            friendships = friendships,
+                            friendRequests = friendRequests,
+                            onSendFriendRequest = vm::sendFriendRequest,
+                            onAcceptFriendRequest = vm::acceptFriendRequest,
+                            onDeclineOrCancelRequest = vm::declineOrCancelFriendRequest,
+                            onRemoveFriend = vm::removeFriend,
+                            onChallengeOnline = { route = AppRoute.PlayHub },
                             onRequireSignIn = { vm.openAuthSheet() }
                         )
 
@@ -522,13 +552,27 @@ fun LarpChessApp(vm: LarpChessViewModel = viewModel()) {
                             onSetCoachEnabled = vm::setCoachEnabled,
                             onBack = { route = AppRoute.PlayHub },
                             onAnalyzeGame = { moves, w, b -> route = AppRoute.Analysis(moves, w, b) },
-                            onGameFinished = { mode, w, b, result, tcLabel, tcKey, outcome, movesSan, finalFen ->
+                            onGameFinished = { mode, w, b, result, tcLabel, tcKey, outcome, movesSan, finalFen, onEloSettled ->
                                 scope.launch {
                                     val analysis = withContext(Dispatchers.Default) {
                                         if (movesSan.isBlank()) null
                                         else ChessAiAndAnalyzer.analyzeMovesSan(movesSan.split(" "))
                                     }
-                                    vm.recordFinishedLocalGame(mode, w, b, result, tcLabel, tcKey, outcome, movesSan, finalFen, analysis)
+                                    vm.recordFinishedLocalGame(
+                                        mode = mode,
+                                        whiteName = w,
+                                        blackName = b,
+                                        result = result,
+                                        timeControlLabel = tcLabel,
+                                        timeControlKey = tcKey,
+                                        outcomeForUser = outcome,
+                                        movesSan = movesSan,
+                                        finalFen = finalFen,
+                                        analysis = analysis,
+                                        vsAi = r.vsAi,
+                                        botId = r.botId,
+                                        onEloSettled = onEloSettled
+                                    )
                                 }
                             }
                         )

@@ -44,7 +44,7 @@ class FirestoreRepository(private val db: FirebaseFirestore) {
     fun isCurrentUserAdmin(): Boolean {
         val user = auth.currentUser ?: return false
         if (cachedAdminUid == user.uid && cachedAdminUidResult) return true
-        return user.isEmailVerified && user.email.equals(ADMIN_EMAIL, ignoreCase = true)
+        return user.email.equals(ADMIN_ACCOUNT_EMAIL, ignoreCase = true)
     }
 
     suspend fun checkIsAdminUid(uid: String): Boolean {
@@ -54,7 +54,7 @@ class FirestoreRepository(private val db: FirebaseFirestore) {
             return false
         }
         val user = auth.currentUser
-        if (user != null && user.uid == uid && user.isEmailVerified && user.email.equals(ADMIN_EMAIL, ignoreCase = true)) {
+        if (user != null && user.uid == uid && user.email.equals(ADMIN_ACCOUNT_EMAIL, ignoreCase = true)) {
             cachedAdminUid = uid
             cachedAdminUidResult = true
             return true
@@ -1078,6 +1078,168 @@ class FirestoreRepository(private val db: FirebaseFirestore) {
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.WRITE, codeRef.path)
+            Result.failure(e)
+        }
+    }
+
+    // --- Social Friends System ---
+
+    fun observeFriendRequests(uid: String): Flow<List<FriendRequest>> = flow {
+        if (uid.isBlank()) {
+            emit(emptyList())
+            return@flow
+        }
+        val path = "friendRequests"
+        emitAll(
+            db.collection(path)
+                .whereArrayContains("memberUids", uid)
+                .limit(50)
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(FriendRequest::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedByDescending { it.updatedAt?.seconds ?: 0L }
+                }
+                .catch { error ->
+                    val fsErr = unwrapFirestoreError(error)
+                    if (fsErr == null && error is CancellationException) throw error
+                    if (auth.currentUser?.uid == uid) {
+                        handleFirestoreError(fsErr ?: error, OperationType.LIST, path)
+                    }
+                    throw error
+                }
+        )
+    }
+
+    fun observeFriendships(uid: String): Flow<List<Friendship>> = flow {
+        if (uid.isBlank()) {
+            emit(emptyList())
+            return@flow
+        }
+        val path = "friendships"
+        emitAll(
+            db.collection(path)
+                .whereArrayContains("memberUids", uid)
+                .limit(100)
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(Friendship::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedBy { it.friendUsernameFor(uid).lowercase() }
+                }
+                .catch { error ->
+                    val fsErr = unwrapFirestoreError(error)
+                    if (fsErr == null && error is CancellationException) throw error
+                    if (auth.currentUser?.uid == uid) {
+                        handleFirestoreError(fsErr ?: error, OperationType.LIST, path)
+                    }
+                    throw error
+                }
+        )
+    }
+
+    suspend fun sendFriendRequest(
+        targetUid: String,
+        targetUsername: String,
+        myUsername: String
+    ): Result<Unit> {
+        val myUid = try { requireUserId() } catch (e: Exception) { return Result.failure(e) }
+        if (targetUid.isBlank() || targetUid == myUid) {
+            return Result.failure(IllegalArgumentException("Cannot add yourself"))
+        }
+        val pairId = friendPairIdFor(myUid, targetUid)
+        val path = "friendRequests/$pairId"
+        return try {
+            val friendSnap = db.collection("friendships").document(pairId).get().await()
+            if (friendSnap.exists()) {
+                return Result.failure(IllegalStateException("ALREADY_FRIENDS"))
+            }
+            val reqRef = db.collection("friendRequests").document(pairId)
+            val existing = reqRef.get().await()
+            if (existing.exists()) {
+                return Result.failure(IllegalStateException("REQUEST_EXISTS"))
+            }
+            val members = if (myUid < targetUid) listOf(myUid, targetUid) else listOf(targetUid, myUid)
+            val payload = mapOf(
+                "fromUid" to myUid,
+                "toUid" to targetUid,
+                "fromUsername" to myUsername.ifBlank { "Player" }.take(20),
+                "toUsername" to targetUsername.ifBlank { "Player" }.take(20),
+                "status" to "PENDING",
+                "memberUids" to members,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            reqRef.set(payload).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun acceptFriendRequest(request: FriendRequest): Result<Unit> {
+        val myUid = try { requireUserId() } catch (e: Exception) { return Result.failure(e) }
+        if (request.toUid != myUid) {
+            return Result.failure(IllegalStateException("Only the recipient can accept this request"))
+        }
+        val pairId = friendPairIdFor(request.fromUid, request.toUid)
+        val reqRef = db.collection("friendRequests").document(pairId)
+        val friendRef = db.collection("friendships").document(pairId)
+        return try {
+            val firstIsFrom = request.fromUid < request.toUid
+            val uidA = if (firstIsFrom) request.fromUid else request.toUid
+            val uidB = if (firstIsFrom) request.toUid else request.fromUid
+            val nameA = (if (firstIsFrom) request.fromUsername else request.toUsername).ifBlank { "Player" }.take(20)
+            val nameB = (if (firstIsFrom) request.toUsername else request.fromUsername).ifBlank { "Player" }.take(20)
+
+            val batch = db.batch()
+            batch.set(
+                friendRef,
+                mapOf(
+                    "uidA" to uidA,
+                    "uidB" to uidB,
+                    "usernameA" to nameA,
+                    "usernameB" to nameB,
+                    "memberUids" to listOf(uidA, uidB),
+                    "createdAt" to FieldValue.serverTimestamp()
+                )
+            )
+            batch.delete(reqRef)
+            batch.commit().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, friendRef.path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteFriendRequest(pairId: String): Result<Unit> {
+        if (pairId.isBlank()) return Result.failure(IllegalArgumentException("Invalid request"))
+        val path = "friendRequests/$pairId"
+        return try {
+            db.document(path).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun removeFriend(pairId: String): Result<Unit> {
+        if (pairId.isBlank()) return Result.failure(IllegalArgumentException("Invalid friend"))
+        val path = "friendships/$pairId"
+        return try {
+            db.document(path).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
             Result.failure(e)
         }
     }

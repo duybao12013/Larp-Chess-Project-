@@ -306,7 +306,7 @@ jobs:
           elif [ -n "$VERSION" ]; then
             VERSION="v${VERSION}"
           else
-            VERSION="v1.3"
+            VERSION="v1.4"
           fi
           SAFE_VERSION="$(echo "$VERSION" | tr '/ ' '--')"
           OUT_FILE="LarpChess-${SAFE_VERSION}.apk"
@@ -327,14 +327,24 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.RELEASE_TAG }}
-          name: "LarpChess ${{ env.RELEASE_TAG }} — Crashes fix Alien Pack"
+          name: "LarpChess ${{ env.RELEASE_TAG }} — Witty Aliens, Levy Pack, Premove & Ladder Bots"
           body: |
-            Crashes fix Alien Pack
+            ## 🚀 LarpChess v1.4 — Official Release
 
-            - Fixed startup crash when Firebase config wasn't restored in APK builds (`GOOGLE_SERVICES_JSON` secret + automatic initialization guard + Last Crash Log screen)
-            - Restored and fixed Alien Pack / sound playback (dedicated voice & win fanfare channel, async `MediaPlayer` fallback, online opponent audio cues)
-            - User:Pass accounts with Recovery Email & Forgot Password
-            - Standalone Secret Admin unlock without requiring Gmail
+            ### ✨ What's New in v1.4
+            - **Witty Aliens Mode**: Custom alien chess pieces (white/neon-green & black/neon-purple) plus a brand-new cosmic Witty Aliens Home Menu.
+            - **Levy Rozman Mode Remake**: Custom GothamChess pieces, portrait avatar, and the upgraded punchy **"THE ROOK!"** move sound (trimmed cleanly to 1.2s).
+            - **Coming Soon Sound Slots**: Disabled preview toggles added for Levy Win, Bobby Fischer Move, and Bobby Fischer Win sounds.
+            - **Premove & One-Side Move Audio**: Queue moves on your opponent's turn in both Local AI and Online matches; custom pack move sounds now play only on **your own** moves.
+            - **Ranked Elo Ladder Bots**: 25 ranked bots sharing the exact same Elo and Rank titles as Online play so you can climb solo anytime.
+            - **Social Friends System**: Send, accept, cancel, and remove friends right from the new 3-tab Social hub (Friends / Requests / Ranks).
+            - **Unique `@username` & Dedicated Admin**: One unique changeable `@username` per account, plus dedicated `Larp` cloud Admin support and secrets-only local Admin unlock.
+
+            ### 🎁 What's Free Right Now
+            - **Core Chess**: Full offline Pass & Play, 25 Ranked Elo Ladder Bots, Puzzles, Lessons, and Post-Game Analysis.
+            - **Online & Social**: Online multiplayer, leaderboards, Friends system, premove, and unique changeable `@username`.
+            - **Included Themes & Boards**: Classic & Walnut Wood boards, Classic pieces, Obsidian & Emerald Arena wallpapers, and full Dark/Light + Accent colors.
+            - **Pro Packs & Custom Audio**: Witty Aliens, Levy Rozman, and Bobby Fischer packs, Neo Glow/Royal pieces, extra boards/wallpapers, and custom MP3/icon uploads are unlocked via Admin Redeem Codes or during active **Global Free Trials**.
           files: ${{ env.APK_FILE }}
           generate_release_notes: true
           make_latest: true

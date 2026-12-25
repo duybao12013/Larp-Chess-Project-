@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.BuildConfig
+import com.example.chess.BotCatalog
 import com.example.chess.EloRatingSystem
 import com.example.chess.GameAnalysisResult
 import com.example.chess.OnlineEloOutcome
@@ -15,6 +16,8 @@ import com.example.data.AppPreferences
 import com.example.data.BoardTheme
 import com.example.data.CustomMediaStorage
 import com.example.data.FirestoreRepository
+import com.example.data.FriendRequest
+import com.example.data.Friendship
 import com.example.data.GlobalTrialConfig
 import com.example.data.LarpStylePack
 import com.example.data.LocalAdminAuth
@@ -154,6 +157,26 @@ class LarpChessViewModel(
         .flatMapLatest { user ->
             if (user == null || !firestoreRepo.isCurrentUserAdmin()) flowOf(emptyList())
             else firestoreRepo.observeAdminCodes().catch { e ->
+                if (unwrapFs(e) == null && e is CancellationException) throw e
+                emit(emptyList())
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val friendRequests: StateFlow<List<FriendRequest>> = _firebaseUser
+        .flatMapLatest { user ->
+            if (user == null) flowOf(emptyList())
+            else firestoreRepo.observeFriendRequests(user.uid).catch { e ->
+                if (unwrapFs(e) == null && e is CancellationException) throw e
+                emit(emptyList())
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val friendships: StateFlow<List<Friendship>> = _firebaseUser
+        .flatMapLatest { user ->
+            if (user == null) flowOf(emptyList())
+            else firestoreRepo.observeFriendships(user.uid).catch { e ->
                 if (unwrapFs(e) == null && e is CancellationException) throw e
                 emit(emptyList())
             }
@@ -508,6 +531,75 @@ class LarpChessViewModel(
         }
     }
 
+    fun sendFriendRequest(target: PublicProfile) {
+        val isVi = preferences.value.language == AppLanguage.VIETNAMESE
+        viewModelScope.launch {
+            val res = firestoreRepo.sendFriendRequest(
+                targetUid = target.userId,
+                targetUsername = target.username,
+                myUsername = activeDisplayName()
+            )
+            res.onSuccess {
+                _snackbar.emit(
+                    if (isVi) "Đã gửi lời mời kết bạn tới @${target.username}!"
+                    else "Friend request sent to @${target.username}!"
+                )
+            }.onFailure { err ->
+                val msg = when (err.message) {
+                    "ALREADY_FRIENDS" -> if (isVi) "Hai bạn đã là bạn bè." else "Already friends."
+                    "REQUEST_EXISTS" -> if (isVi) "Đã có lời mời đang chờ." else "A pending request already exists."
+                    else -> err.localizedMessage ?: "Failed to send request"
+                }
+                _snackbar.emit(msg)
+            }
+        }
+    }
+
+    fun acceptFriendRequest(request: FriendRequest) {
+        val isVi = preferences.value.language == AppLanguage.VIETNAMESE
+        viewModelScope.launch {
+            val res = firestoreRepo.acceptFriendRequest(request)
+            res.onSuccess {
+                _snackbar.emit(
+                    if (isVi) "Đã kết bạn với @${request.fromUsername}!"
+                    else "You are now friends with @${request.fromUsername}!"
+                )
+            }.onFailure { err ->
+                _snackbar.emit(err.localizedMessage ?: "Could not accept request")
+            }
+        }
+    }
+
+    fun declineOrCancelFriendRequest(request: FriendRequest) {
+        val isVi = preferences.value.language == AppLanguage.VIETNAMESE
+        val pairId = request.docId.ifBlank {
+            com.example.data.friendPairIdFor(request.fromUid, request.toUid)
+        }
+        viewModelScope.launch {
+            val res = firestoreRepo.deleteFriendRequest(pairId)
+            res.onSuccess {
+                _snackbar.emit(if (isVi) "Đã xóa lời mời kết bạn." else "Friend request removed.")
+            }.onFailure { err ->
+                _snackbar.emit(err.localizedMessage ?: "Could not remove request")
+            }
+        }
+    }
+
+    fun removeFriend(friendship: Friendship) {
+        val isVi = preferences.value.language == AppLanguage.VIETNAMESE
+        val pairId = friendship.docId.ifBlank {
+            com.example.data.friendPairIdFor(friendship.uidA, friendship.uidB)
+        }
+        viewModelScope.launch {
+            val res = firestoreRepo.removeFriend(pairId)
+            res.onSuccess {
+                _snackbar.emit(if (isVi) "Đã hủy kết bạn." else "Friend removed.")
+            }.onFailure { err ->
+                _snackbar.emit(err.localizedMessage ?: "Could not remove friend")
+            }
+        }
+    }
+
     fun recordFinishedLocalGame(
         mode: String,
         whiteName: String,
@@ -518,7 +610,10 @@ class LarpChessViewModel(
         outcomeForUser: Int,
         movesSan: String,
         finalFen: String,
-        analysis: GameAnalysisResult?
+        analysis: GameAnalysisResult?,
+        vsAi: Boolean = false,
+        botId: String = "level_6",
+        onEloSettled: ((OnlineEloOutcome) -> Unit)? = null
     ) {
         viewModelScope.launch {
             prefsRepo.recordLocalGameResult(timeControlKey, outcomeForUser)
@@ -553,8 +648,57 @@ class LarpChessViewModel(
                     brilliantCount = entity.brilliantCount.toLong(),
                     blunderCount = entity.blunderCount.toLong()
                 )
-                // Online matches only affect Elo rating and Rank titles; local games keep ratings unchanged.
                 firestoreRepo.saveGame(saved)
+            }
+
+            if (vsAi) {
+                val bot = BotCatalog.findBot(botId)
+                val prefs = preferences.value
+                val cp = cloudProfile.value
+                val currentElo = cp?.rapidRating?.toInt() ?: prefs.guestRapid
+                val score = when (outcomeForUser) {
+                    1 -> 1.0
+                    0 -> 0.5
+                    else -> 0.0
+                }
+                val outcome = EloRatingSystem.computeOnlineOutcome(
+                    currentElo = currentElo,
+                    opponentElo = bot.elo,
+                    outcomeScore = score,
+                    onlineGamesPlayedBefore = cp?.onlineGamesPlayed?.toInt() ?: prefs.guestOnlineGames,
+                    currentTitle = cp?.rankTitle ?: "",
+                    imWinsBefore = cp?.imWinsCount?.toInt() ?: 0,
+                    cmWinsBefore = cp?.cmWinsCount?.toInt() ?: 0,
+                    hasBeatenAdminBefore = cp?.hasBeatenAdmin ?: false,
+                    opponentTitle = "",
+                    opponentIsAdmin = false
+                )
+                val prevStreak = cp?.currentWinStreak?.toInt() ?: prefs.guestWinStreak
+                val newStreak = if (outcomeForUser == 1) prevStreak + 1 else 0
+                val newBest = maxOf(cp?.bestWinStreak?.toInt() ?: prefs.guestBestWinStreak, newStreak)
+                val newPeak = maxOf(cp?.peakRapid?.toInt() ?: prefs.guestPeakRapid, outcome.newElo)
+
+                prefsRepo.recordRankedBotOutcome(
+                    newElo = outcome.newElo,
+                    delta = outcome.delta,
+                    onlineGames = outcome.newOnlineGamesPlayed,
+                    winStreak = newStreak,
+                    bestStreak = newBest
+                )
+                if (_firebaseUser.value != null) {
+                    firestoreRepo.recordOnlineMatchOutcome(
+                        outcome = outcome,
+                        didWin = outcomeForUser == 1,
+                        didDraw = outcomeForUser == 0,
+                        didLose = outcomeForUser == -1,
+                        newWinStreak = newStreak,
+                        newBestStreak = newBest,
+                        peakRapid = newPeak,
+                        hasPro = hasPersonalPremium() || isGlobalTrialActive(),
+                        username = activeDisplayName()
+                    )
+                }
+                onEloSettled?.invoke(outcome)
             }
         }
     }

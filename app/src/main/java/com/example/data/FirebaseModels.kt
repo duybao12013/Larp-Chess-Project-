@@ -12,7 +12,7 @@ import kotlinx.coroutines.CancellationException
 import org.json.JSONArray
 import org.json.JSONObject
 
-const val ADMIN_EMAIL = "cfghh7882@gmail.com"
+const val ADMIN_ACCOUNT_EMAIL = "u_larp@accounts.larpchess.app"
 
 enum class OperationType(val value: String) {
     CREATE("create"),
@@ -236,6 +236,38 @@ data class CodeRedemption(
     val durationDays: Long = 0L,
     @ServerTimestamp val createdAt: Timestamp? = null
 )
+
+fun friendPairIdFor(uidA: String, uidB: String): String =
+    if (uidA < uidB) "${uidA}_${uidB}" else "${uidB}_${uidA}"
+
+@Keep
+@IgnoreExtraProperties
+data class FriendRequest(
+    @DocumentId val docId: String = "",
+    val fromUid: String = "",
+    val toUid: String = "",
+    val fromUsername: String = "",
+    val toUsername: String = "",
+    val status: String = "PENDING",
+    val memberUids: List<String> = emptyList(),
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class Friendship(
+    @DocumentId val docId: String = "",
+    val uidA: String = "",
+    val uidB: String = "",
+    val usernameA: String = "",
+    val usernameB: String = "",
+    val memberUids: List<String> = emptyList(),
+    @ServerTimestamp val createdAt: Timestamp? = null
+) {
+    fun friendUidFor(myUid: String): String = if (uidA == myUid) uidB else uidA
+    fun friendUsernameFor(myUid: String): String = if (uidA == myUid) usernameB else usernameA
+}
 
 sealed interface UiState<out T> {
     data object Loading : UiState<Nothing>
