@@ -31,6 +31,11 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [36], qualifiers = "w411dp-h915dp-xhdpi")
 class ScreenshotTest {
+    init {
+        // Without this Robolectric cannot capture Compose content.
+        System.setProperty("robolectric.pixelCopyRenderMode", "hardware")
+    }
+
     @get:Rule
     val rule = createComposeRule()
 
