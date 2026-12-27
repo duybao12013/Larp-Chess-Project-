@@ -379,7 +379,7 @@ fun LarpChessApp(vm: LarpChessViewModel = viewModel()) {
                     when (val r = route) {
                         AppRoute.Home -> HomeScreen(
                             strings = strings,
-                            prefs = prefs,
+                            prefs = prefs.copy(activeStylePack = effectivePack),
                             cloudProfile = cloudProfile,
                             globalTrial = globalTrial,
                             isSignedIn = isSignedIn,
@@ -668,7 +668,7 @@ fun LarpChessApp(vm: LarpChessViewModel = viewModel()) {
                             pack = r.pack,
                             strings = strings,
                             prefs = prefs,
-                            hasAccess = true,
+                            hasAccess = hasPremiumAccess,
                             isGlobalTrialActive = !hasPersonalPro && trialActive,
                             feedback = vm.feedback,
                             onTogglePack = { enable ->

@@ -330,7 +330,7 @@ fun CreatorThemedHomeScreen(
                     Spacer(Modifier.width(10.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = if (strings.isVi) "Dùng thử Premium miễn phí!" else "Try Premium for free!",
+                            text = if (strings.isVi) "Larp Pro đang bật" else "Larp Pro is active",
                             color = Color.White,
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 14.sp,
@@ -338,7 +338,7 @@ fun CreatorThemedHomeScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = if (strings.isVi) "Đã mở khóa mọi gói phong cách" else "All creator style packs unlocked",
+                            text = if (strings.isVi) "Mọi gói phong cách đã mở" else "Creator style packs unlocked",
                             color = Color(0xFFE7D39C),
                             fontSize = 11.5.sp,
                             maxLines = 1,
@@ -351,7 +351,7 @@ fun CreatorThemedHomeScreen(
                         color = Color(0xFFE8B949)
                     ) {
                         Text(
-                            text = "TRIAL",
+                            text = "PRO",
                             color = Color(0xFF14110B),
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 11.5.sp,

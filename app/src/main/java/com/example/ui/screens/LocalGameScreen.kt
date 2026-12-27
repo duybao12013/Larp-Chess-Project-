@@ -787,14 +787,15 @@ fun PlayerStrip(
     capturedGlyphs: String,
     advantage: Int,
     avatarRes: Int? = null,
-    roundedAvatar: Boolean = false
+    roundedAvatar: Boolean = false,
+    modifier: Modifier = Modifier
 ) {
     val accent = MaterialTheme.colorScheme.primary
     Surface(
         shape = RoundedCornerShape(12.dp),
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(if (isActive) 1.5.dp else 1.dp, if (isActive) accent else MaterialTheme.colorScheme.outline),
-        modifier = Modifier.fillMaxWidth()
+        modifier = modifier.fillMaxWidth()
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),

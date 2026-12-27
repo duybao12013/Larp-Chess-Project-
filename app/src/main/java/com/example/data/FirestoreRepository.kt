@@ -500,6 +500,18 @@ class FirestoreRepository(private val db: FirebaseFirestore) {
 
     // --- Public Leaderboard & Search ---
 
+    suspend fun getPublicProfile(uid: String): Result<PublicProfile?> = try {
+        Result.success(
+            db.collection("publicProfiles").document(uid).get().await()
+                .toObject(PublicProfile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+        )
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        handleFirestoreError(e, OperationType.GET, "publicProfiles/$uid")
+        Result.failure(e)
+    }
+
     fun observeLeaderboard(): Flow<List<PublicProfile>> = flow {
         if (auth.currentUser == null) {
             emit(emptyList())

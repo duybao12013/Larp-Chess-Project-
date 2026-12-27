@@ -131,8 +131,9 @@ data class AppPreferences(
     val guestBestWinStreak: Int = 0,
     val guestLastEloDelta: Int = 0
 ) {
-    /** v1.5: All 5 Creator Style Packs are unlocked directly without requiring a redeem code. */
-    fun effectiveStylePack(hasPremiumAccess: Boolean): LarpStylePack = activeStylePack
+    /** Style packs need Pro (code, admin trial or admin). The choice is kept for when Pro returns. */
+    fun effectiveStylePack(hasPremiumAccess: Boolean): LarpStylePack =
+        if (hasPremiumAccess) activeStylePack else LarpStylePack.NONE
 
     fun isPackSoundOn(pack: LarpStylePack): Boolean = when (pack) {
         LarpStylePack.WITTY_ALIEN -> wittySoundEnabled

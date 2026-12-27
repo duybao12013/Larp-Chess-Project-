@@ -168,7 +168,7 @@ object ChessEngine {
         return generateLegalMoves(state).filter { it.from == from }
     }
 
-    private fun generatePseudoMoves(state: BoardState): List<ChessMove> {
+    internal fun generatePseudoMoves(state: BoardState): List<ChessMove> {
         val moves = mutableListOf<ChessMove>()
         val color = state.turn
         val opp = color.opposite()

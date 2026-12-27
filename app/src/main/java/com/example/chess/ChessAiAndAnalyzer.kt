@@ -1,5 +1,7 @@
 package com.example.chess
 
+import java.util.concurrent.Callable
+import java.util.concurrent.Executors
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -108,29 +110,39 @@ object ChessAiAndAnalyzer {
             s
         }
 
-    private fun negamax(state: BoardState, depth: Int, alphaInit: Int, beta: Int): Int {
-        val legal = ChessEngine.generateLegalMoves(state)
-        if (legal.isEmpty()) {
-            return if (ChessEngine.isInCheck(state, state.turn)) {
-                -29000 - depth
-            } else {
-                0
-            }
-        }
-        if (depth <= 0) {
-            val raw = evaluateBoard(state)
-            return if (state.turn == PieceColor.WHITE) raw else -raw
-        }
+    private fun negamax(state: BoardState, depth: Int, alphaInit: Int, beta: Int, qDepth: Int = 4): Int {
+        if (depth <= 0) return quiescence(state, alphaInit, beta, qDepth)
         var alpha = alphaInit
         var best = -30000
-        for (move in orderMoves(state, legal)) {
+        var anyLegal = false
+        // Pseudo-legal moves checked after applying: each move is applied once.
+        for (move in orderMoves(state, ChessEngine.generatePseudoMoves(state))) {
             val next = ChessEngine.applyMove(state, move)
-            val score = -negamax(next, depth - 1, -beta, -alpha)
+            if (ChessEngine.isInCheck(next, state.turn)) continue
+            anyLegal = true
+            val score = -negamax(next, depth - 1, -beta, -alpha, qDepth)
             if (score > best) best = score
             if (score > alpha) alpha = score
             if (alpha >= beta) break
         }
+        if (!anyLegal) return if (ChessEngine.isInCheck(state, state.turn)) -29000 - depth else 0
         return best
+    }
+
+    /** Plays out captures so a half-finished exchange is not scored as won material. */
+    private fun quiescence(state: BoardState, alphaInit: Int, beta: Int, depth: Int): Int {
+        val raw = evaluateBoard(state)
+        val standPat = if (state.turn == PieceColor.WHITE) raw else -raw
+        if (standPat >= beta || depth == 0) return standPat
+        var alpha = maxOf(alphaInit, standPat)
+        for (move in orderMoves(state, ChessEngine.generatePseudoMoves(state).filter { it.isCapture })) {
+            val next = ChessEngine.applyMove(state, move)
+            if (ChessEngine.isInCheck(next, state.turn)) continue
+            val score = -quiescence(next, -beta, -alpha, depth - 1)
+            if (score >= beta) return score
+            if (score > alpha) alpha = score
+        }
+        return alpha
     }
 
     fun pickBestMove(state: BoardState, difficulty: AiDifficulty): ChessMove? {
@@ -140,7 +152,7 @@ object ChessAiAndAnalyzer {
 
         val scored = orderMoves(state, legal).map { move ->
             val next = ChessEngine.applyMove(state, move)
-            val rawScore = -negamax(next, difficulty.depth - 1, -30000, 30000)
+            val rawScore = -negamax(next, difficulty.depth - 1, -30000, 30000, qDepth = 0)
             val jitter = if (difficulty.jitterCp > 0) Random.nextInt(-difficulty.jitterCp, difficulty.jitterCp + 1) else 0
             move to (rawScore + jitter)
         }.sortedByDescending { it.second }
@@ -156,7 +168,7 @@ object ChessAiAndAnalyzer {
 
         val scored = orderMoves(state, legal).map { move ->
             val next = ChessEngine.applyMove(state, move)
-            val rawScore = -negamax(next, bot.depth - 1, -30000, 30000)
+            val rawScore = -negamax(next, bot.depth - 1, -30000, 30000, qDepth = 0)
             var styleBonus = 0
             if (move.isCapture) styleBonus += bot.style.captureBonus
             if (move.to.row in 2..5 && move.to.col in 2..5) styleBonus += bot.style.centerBonus
@@ -207,7 +219,7 @@ object ChessAiAndAnalyzer {
         var bestScore = -30000
         for (move in orderMoves(state, legal)) {
             val next = ChessEngine.applyMove(state, move)
-            val score = -negamax(next, depth - 1, -30000, 30000)
+            val score = -negamax(next, depth - 1, -30000, -bestScore)
             if (score > bestScore) {
                 bestScore = score
                 bestMove = move
@@ -218,31 +230,45 @@ object ChessAiAndAnalyzer {
     }
 
     fun analyzeMovesSan(movesSan: List<String>, startFen: String = ChessEngine.START_FEN): GameAnalysisResult {
-        var state = ChessEngine.fromFen(startFen)
+        val states = mutableListOf(ChessEngine.fromFen(startFen))
+        val played = mutableListOf<Pair<String, ChessMove>>()
+        for (rawSan in movesSan) {
+            val clean = rawSan.trim()
+            if (clean.isEmpty()) continue
+            val move = findMoveBySan(states.last(), clean) ?: break
+            played.add(clean to move)
+            states.add(ChessEngine.applyMove(states.last(), move))
+        }
+
+        // Each position is searched once, spread over the phone's CPU cores.
+        val pool = Executors.newFixedThreadPool(Runtime.getRuntime().availableProcessors().coerceIn(1, 6))
+        val evals = try {
+            pool.invokeAll(states.map { s -> Callable { findBestMoveAndEval(s, depth = 3) } }).map { it.get() }
+        } finally {
+            pool.shutdown()
+        }
+
         val evaluated = mutableListOf<EvaluatedMove>()
         var whiteLossSum = 0
         var blackLossSum = 0
         var whiteMoves = 0
         var blackMoves = 0
 
-        for ((index, rawSan) in movesSan.withIndex()) {
-            val clean = rawSan.trim()
-            if (clean.isEmpty()) continue
-            val move = findMoveBySan(state, clean) ?: break
+        for ((index, entry) in played.withIndex()) {
+            val (clean, move) = entry
+            val state = states[index]
+            val next = states[index + 1]
             val fenBefore = ChessEngine.toFen(state)
-            val playedBy = state.turn
-            val (bestMove, bestWhiteEval) = findBestMoveAndEval(state, depth = 2)
-            val bestSan = bestMove?.let { ChessEngine.toSan(state, it) }
-
-            val next = ChessEngine.applyMove(state, move)
             val fenAfter = ChessEngine.toFen(next)
-            val evalAfterRaw = evaluateBoard(next)
-            val (_, evalAfterWhite) = findBestMoveAndEval(next, depth = 1)
-            val combinedAfter = if (abs(evalAfterWhite) > 20000) evalAfterWhite else (evalAfterRaw + evalAfterWhite) / 2
+            val playedBy = state.turn
+            val (bestMove, bestWhiteEval) = evals[index]
+            val bestSan = bestMove?.let { ChessEngine.toSan(state, it) }
+            val combinedAfter = evals[index + 1].second
 
             val playedAdvantageBefore = if (playedBy == PieceColor.WHITE) bestWhiteEval else -bestWhiteEval
             val playedAdvantageAfter = if (playedBy == PieceColor.WHITE) combinedAfter else -combinedAfter
-            val cpLoss = max(0, playedAdvantageBefore - playedAdvantageAfter)
+            val cpLoss = if (bestMove != null && move.toUci() == bestMove.toUci()) 0
+                else max(0, playedAdvantageBefore - playedAdvantageAfter)
 
             val isSacrifice = isMaterialSacrifice(state, move, combinedAfter, playedBy)
             val classification = when {
@@ -278,7 +304,6 @@ object ChessAiAndAnalyzer {
                     bestMoveSan = bestSan
                 )
             )
-            state = next
         }
 
         val accW = if (whiteMoves == 0) 100 else (100 - (whiteLossSum / whiteMoves) / 4.2).toInt().coerceIn(22, 99)

@@ -1,5 +1,8 @@
 package com.example.ui.components
 
+import com.example.chess.EloRanks
+import androidx.compose.ui.res.painterResource
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -115,7 +118,12 @@ fun PlayerRankBadges(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        RankTitleChip(badge = primary)
+        val rank = EloRanks.forElo(elo)
+        Image(
+            painter = painterResource(rank.iconRes),
+            contentDescription = rank.label,
+            modifier = Modifier.size(28.dp)
+        )
         if (hasBeatenAdmin && primary != RankBadgeInfo.LUCKY) {
             LuckyCrownChip()
         }

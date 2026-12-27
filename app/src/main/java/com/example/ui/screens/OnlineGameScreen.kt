@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import com.example.chess.EloRanks
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
@@ -99,6 +100,8 @@ fun OnlineGameScreen(
     var premoveSelectedSq by remember(matchId) { mutableStateOf<Square?>(null) }
 
     val m = match
+    var profileUid by remember { mutableStateOf<String?>(null) }
+    profileUid?.let { uid -> PlayerProfileDialog(uid, repo, strings.isVi) { profileUid = null } }
     LaunchedEffect(m?.whiteUid) {
         if (m != null && m.whiteUid != currentUid) flipped = true
     }
@@ -272,8 +275,10 @@ fun OnlineGameScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
+        val opponentUid = m.memberUids.firstOrNull { it != currentUid }
         PlayerStrip(
-            name = opponentName,
+            modifier = Modifier.clickable(enabled = opponentUid != null) { profileUid = opponentUid },
+            name = EloRanks.tag(opponentName, oppElo),
             clockMs = if (myColor == PieceColor.WHITE) m.blackRemainingMs else m.whiteRemainingMs,
             isActive = m.status == "ACTIVE" && !isMyTurn,
             capturedGlyphs = "",
@@ -469,7 +474,8 @@ fun OnlineGameScreen(
 
         val userAvatarRes = remember(prefs.selectedAvatarId) { BotCatalog.findAvatarRes(prefs.selectedAvatarId) }
         PlayerStrip(
-            name = selfName,
+            modifier = Modifier.clickable { profileUid = currentUid },
+            name = EloRanks.tag(selfName, selfElo),
             clockMs = if (myColor == PieceColor.WHITE) m.whiteRemainingMs else m.blackRemainingMs,
             isActive = isMyTurn,
             capturedGlyphs = "",
