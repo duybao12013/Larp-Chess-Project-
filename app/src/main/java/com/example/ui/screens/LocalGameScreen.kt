@@ -254,6 +254,14 @@ fun LocalGameScreen(
                     coachMood = CoachMood.TRICKY
                     coachLine = BotCatalog.coachLineFor(coach, CoachMood.TRICKY, strings.isVi)
                 }
+                LarpStylePack.HIKARU_NAKAMURA -> {
+                    coachMood = CoachMood.BRILLIANT
+                    coachLine = if (strings.isVi) "Nhanh & chuẩn! Đúng chất Hikaru." else "Fast and sharp! Pure Hikaru energy."
+                }
+                LarpStylePack.MAGNUS_CARLSEN -> {
+                    coachMood = CoachMood.HAPPY
+                    coachLine = if (strings.isVi) "Chơi. Suy nghĩ. Chiến thắng." else "Play. Think. Win."
+                }
                 LarpStylePack.NONE -> {
                     coachMood = CoachMood.THINKING
                     scope.launch {
@@ -447,19 +455,25 @@ fun LocalGameScreen(
                 LarpStylePack.WITTY_ALIEN -> toSq to "!!"
                 LarpStylePack.BOBBY_FISCHER -> toSq to "??"
                 LarpStylePack.LEVY_ROZMAN -> toSq to "Tricky?"
+                LarpStylePack.HIKARU_NAKAMURA -> toSq to "!!"
+                LarpStylePack.MAGNUS_CARLSEN -> toSq to "!"
                 LarpStylePack.NONE -> null
             }
         }
         val packBadgeColor = when (activeStylePack) {
             LarpStylePack.WITTY_ALIEN -> BrilliantTeal
             LarpStylePack.BOBBY_FISCHER -> BlunderRed
-            LarpStylePack.LEVY_ROZMAN -> Color(0xFF9B5CFF)
+            LarpStylePack.LEVY_ROZMAN -> Color(0xFFF4C430)
+            LarpStylePack.HIKARU_NAKAMURA -> Color(0xFFA855F7)
+            LarpStylePack.MAGNUS_CARLSEN -> Color(0xFFE8B949)
             LarpStylePack.NONE -> null
         }
         val packPieceVariant = when (activeStylePack) {
             LarpStylePack.WITTY_ALIEN -> prefs.wittyPieceStyle
             LarpStylePack.LEVY_ROZMAN -> prefs.levyPieceStyle
             LarpStylePack.BOBBY_FISCHER -> prefs.fischerPieceStyle
+            LarpStylePack.HIKARU_NAKAMURA -> prefs.hikaruPieceStyle
+            LarpStylePack.MAGNUS_CARLSEN -> prefs.magnusPieceStyle
             LarpStylePack.NONE -> 0
         }
         ChessBoardView(

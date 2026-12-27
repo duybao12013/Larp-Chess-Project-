@@ -337,6 +337,8 @@ fun OnlineGameScreen(
             LarpStylePack.WITTY_ALIEN -> prefs.wittyPieceStyle
             LarpStylePack.LEVY_ROZMAN -> prefs.levyPieceStyle
             LarpStylePack.BOBBY_FISCHER -> prefs.fischerPieceStyle
+            LarpStylePack.HIKARU_NAKAMURA -> prefs.hikaruPieceStyle
+            LarpStylePack.MAGNUS_CARLSEN -> prefs.magnusPieceStyle
             LarpStylePack.NONE -> 0
         }
         ChessBoardView(

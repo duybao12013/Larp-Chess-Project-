@@ -203,14 +203,27 @@ fun AnalysisScreen(
                 LarpStylePack.WITTY_ALIEN -> to to "!!"
                 LarpStylePack.BOBBY_FISCHER -> to to "??"
                 LarpStylePack.LEVY_ROZMAN -> to to "Tricky?"
+                LarpStylePack.HIKARU_NAKAMURA -> to to "!!"
+                LarpStylePack.MAGNUS_CARLSEN -> to to "!"
                 LarpStylePack.NONE -> null
             }
         }
         val packCustomColor = when (activeStylePack) {
             LarpStylePack.WITTY_ALIEN -> BrilliantTeal
             LarpStylePack.BOBBY_FISCHER -> BlunderRed
-            LarpStylePack.LEVY_ROZMAN -> Color(0xFF9B5CFF)
+            LarpStylePack.LEVY_ROZMAN -> Color(0xFFF4C430)
+            LarpStylePack.HIKARU_NAKAMURA -> Color(0xFFA855F7)
+            LarpStylePack.MAGNUS_CARLSEN -> Color(0xFFE8B949)
             LarpStylePack.NONE -> null
+        }
+
+        val packPieceVariant = when (activeStylePack) {
+            LarpStylePack.WITTY_ALIEN -> prefs.wittyPieceStyle
+            LarpStylePack.LEVY_ROZMAN -> prefs.levyPieceStyle
+            LarpStylePack.BOBBY_FISCHER -> prefs.fischerPieceStyle
+            LarpStylePack.HIKARU_NAKAMURA -> prefs.hikaruPieceStyle
+            LarpStylePack.MAGNUS_CARLSEN -> prefs.magnusPieceStyle
+            LarpStylePack.NONE -> 0
         }
 
         ChessBoardView(
@@ -221,6 +234,8 @@ fun AnalysisScreen(
             moveBadge = if (packCustomBadge == null) badgePair else null,
             customMoveBadge = packCustomBadge,
             customMoveBadgeColor = packCustomColor,
+            activeStylePack = activeStylePack,
+            packPieceVariant = packPieceVariant,
             interactive = false
         )
 
@@ -229,6 +244,8 @@ fun AnalysisScreen(
             LarpStylePack.WITTY_ALIEN -> CoachMood.BRILLIANT
             LarpStylePack.BOBBY_FISCHER -> CoachMood.SAD
             LarpStylePack.LEVY_ROZMAN -> CoachMood.TRICKY
+            LarpStylePack.HIKARU_NAKAMURA -> CoachMood.BRILLIANT
+            LarpStylePack.MAGNUS_CARLSEN -> CoachMood.HAPPY
             LarpStylePack.NONE -> evalMove?.let { BotCatalog.moodForClassification(it.classification) } ?: CoachMood.NEUTRAL
         }
         val coachMsg = if (activeStylePack != LarpStylePack.NONE) {

@@ -443,13 +443,39 @@ fun SettingsScreen(
             Spacer(Modifier.height(6.dp))
             SettingsGroupCard {
                 StylePackSettingsRow(
+                    portraitRes = R.drawable.pack_magnus_carlsen,
+                    title = "Magnus Carlsen Style",
+                    subtitle = if (strings.isVi) "Quân chữ M vàng • Menu đen cẩm thạch" else "Gold M-crest pieces • Black marble home",
+                    badgeColor = Color(0xFFE8B949),
+                    isActive = prefs.activeStylePack == LarpStylePack.MAGNUS_CARLSEN,
+                    isLocked = false,
+                    isTrial = false,
+                    activeLabel = if (strings.isVi) "ĐANG BẬT" else "ACTIVE",
+                    onClick = { onOpenStylePack(LarpStylePack.MAGNUS_CARLSEN) },
+                    modifier = Modifier.testTag("pack_row_magnus_carlsen")
+                )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                StylePackSettingsRow(
+                    portraitRes = R.drawable.pack_hikaru_nakamura,
+                    title = "Hikaru Style",
+                    subtitle = if (strings.isVi) "Quân chữ H tím • Menu khói tím" else "Purple H-crest pieces • Violet home",
+                    badgeColor = Color(0xFFA855F7),
+                    isActive = prefs.activeStylePack == LarpStylePack.HIKARU_NAKAMURA,
+                    isLocked = false,
+                    isTrial = false,
+                    activeLabel = if (strings.isVi) "ĐANG BẬT" else "ACTIVE",
+                    onClick = { onOpenStylePack(LarpStylePack.HIKARU_NAKAMURA) },
+                    modifier = Modifier.testTag("pack_row_hikaru_nakamura")
+                )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                StylePackSettingsRow(
                     portraitRes = R.drawable.pack_witty_alien,
                     title = "Witty Aliens Mode",
                     subtitle = if (strings.isVi) "Mọi nước đi !! • Nhạc ET khi thắng" else "Every move !! • ET win track",
                     badgeColor = Color(0xFF5CF23A),
-                    isActive = hasPremiumAccess && prefs.activeStylePack == LarpStylePack.WITTY_ALIEN,
-                    isLocked = !hasPremiumAccess,
-                    isTrial = !hasPersonalPro && isGlobalTrialActive,
+                    isActive = prefs.activeStylePack == LarpStylePack.WITTY_ALIEN,
+                    isLocked = false,
+                    isTrial = false,
                     activeLabel = if (strings.isVi) "ĐANG BẬT" else "ACTIVE",
                     onClick = { onOpenStylePack(LarpStylePack.WITTY_ALIEN) },
                     modifier = Modifier.testTag("pack_row_witty_alien")
@@ -458,11 +484,11 @@ fun SettingsScreen(
                 StylePackSettingsRow(
                     portraitRes = R.drawable.pack_bobby_fischer,
                     title = "Bobby Fischer Mode",
-                    subtitle = if (strings.isVi) "Mọi nước đi ?? • Bạn nên đầu hàng" else "Every move ?? • You should resign.",
+                    subtitle = if (strings.isVi) "Mọi nước đi ?? • Menu cổ điển vàng" else "Every move ?? • Vintage gold home",
                     badgeColor = Color(0xFFD9B464),
-                    isActive = hasPremiumAccess && prefs.activeStylePack == LarpStylePack.BOBBY_FISCHER,
-                    isLocked = !hasPremiumAccess,
-                    isTrial = !hasPersonalPro && isGlobalTrialActive,
+                    isActive = prefs.activeStylePack == LarpStylePack.BOBBY_FISCHER,
+                    isLocked = false,
+                    isTrial = false,
                     activeLabel = if (strings.isVi) "ĐANG BẬT" else "ACTIVE",
                     onClick = { onOpenStylePack(LarpStylePack.BOBBY_FISCHER) },
                     modifier = Modifier.testTag("pack_row_bobby_fischer")
@@ -471,11 +497,11 @@ fun SettingsScreen(
                 StylePackSettingsRow(
                     portraitRes = R.drawable.pack_levy_rozman,
                     title = "Levy Rozman Mode",
-                    subtitle = if (strings.isVi) "Mọi nước đi hiện Tricky?" else "Every move shows Tricky?",
-                    badgeColor = Color(0xFF9B5CFF),
-                    isActive = hasPremiumAccess && prefs.activeStylePack == LarpStylePack.LEVY_ROZMAN,
-                    isLocked = !hasPremiumAccess,
-                    isTrial = !hasPersonalPro && isGlobalTrialActive,
+                    subtitle = if (strings.isVi) "GothamChess • THE ROOK! • Menu xanh vàng" else "GothamChess • THE ROOK! • Blue/gold home",
+                    badgeColor = Color(0xFFF4C430),
+                    isActive = prefs.activeStylePack == LarpStylePack.LEVY_ROZMAN,
+                    isLocked = false,
+                    isTrial = false,
                     activeLabel = if (strings.isVi) "ĐANG BẬT" else "ACTIVE",
                     onClick = { onOpenStylePack(LarpStylePack.LEVY_ROZMAN) },
                     modifier = Modifier.testTag("pack_row_levy_rozman")

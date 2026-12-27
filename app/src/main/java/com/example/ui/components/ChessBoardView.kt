@@ -345,6 +345,8 @@ fun ChessPieceGraphic(
         when (activeStylePack) {
             LarpStylePack.WITTY_ALIEN -> drawWittyAlienPiece(piece, packPieceVariant, w, h)
             LarpStylePack.LEVY_ROZMAN -> drawLevyRozmanPiece(piece, packPieceVariant, w, h)
+            LarpStylePack.HIKARU_NAKAMURA -> drawHikaruPiece(piece, packPieceVariant, w, h)
+            LarpStylePack.MAGNUS_CARLSEN -> drawMagnusPiece(piece, packPieceVariant, w, h)
             else -> when (piece.type) {
                 PieceType.PAWN -> drawPawn(w, h, fill, stroke, highlight, sw)
                 PieceType.ROOK -> drawRook(w, h, fill, stroke, highlight, sw)

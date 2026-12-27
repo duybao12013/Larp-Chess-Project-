@@ -56,7 +56,9 @@ enum class LarpStylePack(
     NONE("none", "Default", "Mặc định", "danny"),
     WITTY_ALIEN("witty_alien", "Witty Aliens Mode", "Chế độ Witty Aliens", "witty_alien"),
     BOBBY_FISCHER("bobby_fischer", "Bobby Fischer Mode", "Chế độ Bobby Fischer", "bobby_fischer"),
-    LEVY_ROZMAN("levy_rozman", "Levy Rozman Mode", "Chế độ Levy Rozman", "levy_rozman")
+    LEVY_ROZMAN("levy_rozman", "Levy Rozman Mode", "Chế độ Levy Rozman", "levy_rozman"),
+    HIKARU_NAKAMURA("hikaru_nakamura", "Hikaru Style", "Chế độ Hikaru", "hikaru"),
+    MAGNUS_CARLSEN("magnus_carlsen", "Magnus Carlsen Style", "Chế độ Magnus Carlsen", "magnus_carlsen")
 }
 
 data class AppPreferences(
@@ -106,6 +108,16 @@ data class AppPreferences(
     val levyBoardStyle: Int = 0,
     val levyBgStyle: Int = 0,
     val levySoundEnabled: Boolean = true,
+    val hikaruMenuStyle: Int = 0,
+    val hikaruPieceStyle: Int = 0,
+    val hikaruBoardStyle: Int = 0,
+    val hikaruBgStyle: Int = 0,
+    val hikaruSoundEnabled: Boolean = false,
+    val magnusMenuStyle: Int = 0,
+    val magnusPieceStyle: Int = 0,
+    val magnusBoardStyle: Int = 0,
+    val magnusBgStyle: Int = 0,
+    val magnusSoundEnabled: Boolean = false,
     // Custom uploaded media paths inside app-private filesDir
     val customMoveSoundPath: String = "",
     val customWinSoundPath: String = "",
@@ -119,13 +131,15 @@ data class AppPreferences(
     val guestBestWinStreak: Int = 0,
     val guestLastEloDelta: Int = 0
 ) {
-    fun effectiveStylePack(hasPremiumAccess: Boolean): LarpStylePack =
-        if (hasPremiumAccess) activeStylePack else LarpStylePack.NONE
+    /** v1.5: All 5 Creator Style Packs are unlocked directly without requiring a redeem code. */
+    fun effectiveStylePack(hasPremiumAccess: Boolean): LarpStylePack = activeStylePack
 
     fun isPackSoundOn(pack: LarpStylePack): Boolean = when (pack) {
         LarpStylePack.WITTY_ALIEN -> wittySoundEnabled
         LarpStylePack.BOBBY_FISCHER -> fischerSoundEnabled
         LarpStylePack.LEVY_ROZMAN -> levySoundEnabled
+        LarpStylePack.HIKARU_NAKAMURA -> hikaruSoundEnabled
+        LarpStylePack.MAGNUS_CARLSEN -> magnusSoundEnabled
         LarpStylePack.NONE -> soundEnabled
     }
 }
@@ -178,6 +192,16 @@ class PreferencesRepository(private val context: Context) {
         val LEVY_BOARD = intPreferencesKey("levy_board")
         val LEVY_BG = intPreferencesKey("levy_bg")
         val LEVY_SOUND = booleanPreferencesKey("levy_sound")
+        val HIKARU_MENU = intPreferencesKey("hikaru_menu")
+        val HIKARU_PIECE = intPreferencesKey("hikaru_piece")
+        val HIKARU_BOARD = intPreferencesKey("hikaru_board")
+        val HIKARU_BG = intPreferencesKey("hikaru_bg")
+        val HIKARU_SOUND = booleanPreferencesKey("hikaru_sound")
+        val MAGNUS_MENU = intPreferencesKey("magnus_menu")
+        val MAGNUS_PIECE = intPreferencesKey("magnus_piece")
+        val MAGNUS_BOARD = intPreferencesKey("magnus_board")
+        val MAGNUS_BG = intPreferencesKey("magnus_bg")
+        val MAGNUS_SOUND = booleanPreferencesKey("magnus_sound")
 
         val CUSTOM_MOVE_SOUND = stringPreferencesKey("custom_move_sound")
         val CUSTOM_WIN_SOUND = stringPreferencesKey("custom_win_sound")
@@ -239,6 +263,16 @@ class PreferencesRepository(private val context: Context) {
             levyBoardStyle = p[Keys.LEVY_BOARD] ?: 0,
             levyBgStyle = p[Keys.LEVY_BG] ?: 0,
             levySoundEnabled = p[Keys.LEVY_SOUND] ?: true,
+            hikaruMenuStyle = p[Keys.HIKARU_MENU] ?: 0,
+            hikaruPieceStyle = p[Keys.HIKARU_PIECE] ?: 0,
+            hikaruBoardStyle = p[Keys.HIKARU_BOARD] ?: 0,
+            hikaruBgStyle = p[Keys.HIKARU_BG] ?: 0,
+            hikaruSoundEnabled = p[Keys.HIKARU_SOUND] ?: false,
+            magnusMenuStyle = p[Keys.MAGNUS_MENU] ?: 0,
+            magnusPieceStyle = p[Keys.MAGNUS_PIECE] ?: 0,
+            magnusBoardStyle = p[Keys.MAGNUS_BOARD] ?: 0,
+            magnusBgStyle = p[Keys.MAGNUS_BG] ?: 0,
+            magnusSoundEnabled = p[Keys.MAGNUS_SOUND] ?: false,
             customMoveSoundPath = p[Keys.CUSTOM_MOVE_SOUND] ?: "",
             customWinSoundPath = p[Keys.CUSTOM_WIN_SOUND] ?: "",
             customIconPath = p[Keys.CUSTOM_ICON] ?: "",
@@ -308,6 +342,20 @@ class PreferencesRepository(private val context: Context) {
                 bg?.let { p[Keys.LEVY_BG] = it }
                 sound?.let { p[Keys.LEVY_SOUND] = it }
             }
+            LarpStylePack.HIKARU_NAKAMURA -> {
+                menu?.let { p[Keys.HIKARU_MENU] = it }
+                piece?.let { p[Keys.HIKARU_PIECE] = it }
+                board?.let { p[Keys.HIKARU_BOARD] = it }
+                bg?.let { p[Keys.HIKARU_BG] = it }
+                sound?.let { p[Keys.HIKARU_SOUND] = it }
+            }
+            LarpStylePack.MAGNUS_CARLSEN -> {
+                menu?.let { p[Keys.MAGNUS_MENU] = it }
+                piece?.let { p[Keys.MAGNUS_PIECE] = it }
+                board?.let { p[Keys.MAGNUS_BOARD] = it }
+                bg?.let { p[Keys.MAGNUS_BG] = it }
+                sound?.let { p[Keys.MAGNUS_SOUND] = it }
+            }
             LarpStylePack.NONE -> Unit
         }
     }
@@ -326,6 +374,12 @@ class PreferencesRepository(private val context: Context) {
             }
             LarpStylePack.LEVY_ROZMAN -> {
                 p[Keys.LEVY_MENU] = 0; p[Keys.LEVY_PIECE] = 0; p[Keys.LEVY_BOARD] = 0; p[Keys.LEVY_BG] = 0; p[Keys.LEVY_SOUND] = true
+            }
+            LarpStylePack.HIKARU_NAKAMURA -> {
+                p[Keys.HIKARU_MENU] = 0; p[Keys.HIKARU_PIECE] = 0; p[Keys.HIKARU_BOARD] = 0; p[Keys.HIKARU_BG] = 0; p[Keys.HIKARU_SOUND] = false
+            }
+            LarpStylePack.MAGNUS_CARLSEN -> {
+                p[Keys.MAGNUS_MENU] = 0; p[Keys.MAGNUS_PIECE] = 0; p[Keys.MAGNUS_BOARD] = 0; p[Keys.MAGNUS_BG] = 0; p[Keys.MAGNUS_SOUND] = false
             }
             LarpStylePack.NONE -> Unit
         }

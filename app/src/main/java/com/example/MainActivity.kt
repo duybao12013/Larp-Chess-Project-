@@ -277,16 +277,18 @@ fun LarpChessApp(vm: LarpChessViewModel = viewModel()) {
             Triple(AppRoute.Settings, strings.navMore, Icons.Rounded.Menu to Icons.Outlined.Menu)
         )
 
+        val creatorNavSpec = com.example.ui.screens.creatorHomeSpecFor(effectivePack)
         val isWittyCosmic = effectivePack == LarpStylePack.WITTY_ALIEN && prefs.darkMode
         val navContainerColor = when {
+            creatorNavSpec != null -> creatorNavSpec.navBg
             isWittyCosmic -> Color(0xFF0A0618)
             prefs.darkMode -> Color(0xFF101512)
             else -> MaterialTheme.colorScheme.surface
         }
-        val navSelectedIconColor = if (isWittyCosmic) Color(0xFFA855F7) else accent
-        val navSelectedTextColor = if (isWittyCosmic) Color(0xFFC084FC) else accent
-        val navIndicatorColor = if (isWittyCosmic) Color(0xFF6B2CF5).copy(alpha = 0.28f) else accent.copy(alpha = 0.16f)
-        val navUnselectedColor = if (isWittyCosmic) Color(0xFFC4BBD6) else MaterialTheme.colorScheme.onSurfaceVariant
+        val navSelectedIconColor = creatorNavSpec?.navSelectedIcon ?: if (isWittyCosmic) Color(0xFFA855F7) else accent
+        val navSelectedTextColor = creatorNavSpec?.navSelectedText ?: if (isWittyCosmic) Color(0xFFC084FC) else accent
+        val navIndicatorColor = creatorNavSpec?.navIndicator ?: if (isWittyCosmic) Color(0xFF6B2CF5).copy(alpha = 0.28f) else accent.copy(alpha = 0.16f)
+        val navUnselectedColor = creatorNavSpec?.navUnselected ?: if (isWittyCosmic) Color(0xFFC4BBD6) else MaterialTheme.colorScheme.onSurfaceVariant
 
         BoxWithConstraints(
             modifier = Modifier
@@ -659,7 +661,7 @@ fun LarpChessApp(vm: LarpChessViewModel = viewModel()) {
                             pack = r.pack,
                             strings = strings,
                             prefs = prefs,
-                            hasAccess = hasPremiumAccess,
+                            hasAccess = true,
                             isGlobalTrialActive = !hasPersonalPro && trialActive,
                             feedback = vm.feedback,
                             onTogglePack = { enable ->

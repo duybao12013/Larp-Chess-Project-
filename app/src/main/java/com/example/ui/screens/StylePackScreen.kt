@@ -157,35 +157,97 @@ private fun specFor(pack: LarpStylePack): PackThemeSpec = when (pack) {
             listOf(Color(0xFF262626), Color(0xFF0E0E0E))
         )
     )
+    LarpStylePack.HIKARU_NAKAMURA -> PackThemeSpec(
+        pack = pack,
+        titleEn = "Hikaru Style",
+        titleVi = "Chế độ Hikaru",
+        subtitleEn = "Hikaru Nakamura • Larp Chess Style",
+        subtitleVi = "Hikaru Nakamura • Phong cách Larp Chess",
+        quote = "“I literally don't care!” — Hikaru Nakamura",
+        badgeRuleEn = "Every move shows !! • Speed chess energy",
+        badgeRuleVi = "Mọi nước đi hiện !! • Năng lượng cờ chớp",
+        badgeText = "!!",
+        accent = Color(0xFFA855F7),
+        bgTop = Color(0xFF1A0A2E),
+        bgBottom = Color(0xFF07030F),
+        cardBg = Color(0xFF140B24),
+        secondaryGlow = Color(0xFFC084FC),
+        portraitRes = R.drawable.pack_hikaru_nakamura,
+        menuLabels = listOf("Violet Smoke", "Midnight H", "Stream Neon"),
+        pieceTints = listOf(Color(0xFFF7F5FC), Color(0xFF161024), Color(0xFFC084FC), Color(0xFFA78BFA)),
+        boardSwatches = listOf(
+            Color(0xFFA855F7) to Color(0xFF180D2B),
+            Color(0xFF6D28D9) to Color(0xFF0F081A),
+            Color(0xFF9333EA) to Color(0xFF1E1038),
+            Color(0xFF52525B) to Color(0xFF121016)
+        ),
+        bgGradients = listOf(
+            listOf(Color(0xFF4C1D95), Color(0xFF110722)),
+            listOf(Color(0xFF1E1038), Color(0xFF090412)),
+            listOf(Color(0xFF581C87), Color(0xFF0F081F)),
+            listOf(Color(0xFF27272A), Color(0xFF09090B))
+        )
+    )
+    LarpStylePack.MAGNUS_CARLSEN -> PackThemeSpec(
+        pack = pack,
+        titleEn = "Magnus Carlsen Style",
+        titleVi = "Chế độ Magnus Carlsen",
+        subtitleEn = "Magnus Carlsen • Larp Chess Style",
+        subtitleVi = "Magnus Carlsen • Phong cách Larp Chess",
+        quote = "“Play. Think. Win.” — Magnus Carlsen",
+        badgeRuleEn = "Every move shows ! • Champion gold aesthetic",
+        badgeRuleVi = "Mọi nước đi hiện ! • Phong cách vàng vô địch",
+        badgeText = "!",
+        accent = Color(0xFFE8B949),
+        bgTop = Color(0xFF18140C),
+        bgBottom = Color(0xFF060606),
+        cardBg = Color(0xFF12100E),
+        secondaryGlow = Color(0xFFF7D774),
+        portraitRes = R.drawable.pack_magnus_carlsen,
+        menuLabels = listOf("Obsidian Gold", "Marble Crown", "Champion Noir"),
+        pieceTints = listOf(Color(0xFFFAF6EE), Color(0xFF121214), Color(0xFFF5D06A), Color(0xFFD9A640)),
+        boardSwatches = listOf(
+            Color(0xFFE6E1D6) to Color(0xFF1A1917),
+            Color(0xFF57534E) to Color(0xFF141210),
+            Color(0xFFF3EFE6) to Color(0xFF3E382E),
+            Color(0xFF3F3F46) to Color(0xFF111113)
+        ),
+        bgGradients = listOf(
+            listOf(Color(0xFF2C2312), Color(0xFF0A0908)),
+            listOf(Color(0xFF1C1917), Color(0xFF050505)),
+            Color(0xFF3A2E14).let { listOf(it, Color(0xFF110E08)) },
+            listOf(Color(0xFF27272A), Color(0xFF08080A))
+        )
+    )
     else -> PackThemeSpec(
         pack = LarpStylePack.LEVY_ROZMAN,
         titleEn = "Levy Rozman Mode",
         titleVi = "Chế độ Levy Rozman",
-        subtitleEn = "Play with Gotham's stream vibe!",
-        subtitleVi = "Phong cách stream GothamChess!",
-        quote = "“Chess is everything.” — Levy Rozman",
+        subtitleEn = "GothamChess • Play. Learn. Improve.",
+        subtitleVi = "GothamChess • Chơi. Học. Tiến bộ.",
+        quote = "“Chess is cool!” — Levy Rozman",
         badgeRuleEn = "Every move shows “Tricky?” • THE ROOK! Move SFX",
         badgeRuleVi = "Mọi nước đi hiện “Tricky?” • Âm thanh THE ROOK!",
         badgeText = "Tricky?",
-        accent = Color(0xFF9B5CFF),
-        bgTop = Color(0xFF211338),
-        bgBottom = Color(0xFF0A0810),
-        cardBg = Color(0xFF14101D),
-        secondaryGlow = Color(0xFFC084FC),
+        accent = Color(0xFFF4C430),
+        bgTop = Color(0xFF0A1B3D),
+        bgBottom = Color(0xFF040914),
+        cardBg = Color(0xFF0D1B36),
+        secondaryGlow = Color(0xFF60A5FA),
         portraitRes = R.drawable.pack_levy_rozman,
-        menuLabels = listOf("Gotham Neon", "Crown Dark", "Stream Night"),
-        pieceTints = listOf(Color(0xFFF3ECFF), Color(0xFF2C233D), Color(0xFFC084FC), Color(0xFFFBBF24)),
+        menuLabels = listOf("Gotham Blue", "Crown Dark", "Stream Night"),
+        pieceTints = listOf(Color(0xFFF3ECFF), Color(0xFF2C233D), Color(0xFFF4C430), Color(0xFF60A5FA)),
         boardSwatches = listOf(
+            Color(0xFF60A5FA) to Color(0xFF0F2552),
             Color(0xFFA78BFA) to Color(0xFF2B1C4E),
-            Color(0xFF52525B) to Color(0xFF18181B),
             Color(0xFFD6C0A2) to Color(0xFF5B432C),
             Color(0xFF64748B) to Color(0xFF1E293B)
         ),
         bgGradients = listOf(
+            listOf(Color(0xFF1E3A8A), Color(0xFF060E1F)),
             listOf(Color(0xFF3B1A6E), Color(0xFF130B24)),
-            listOf(Color(0xFF261A38), Color(0xFF0F0B14)),
             listOf(Color(0xFF1F1633), Color(0xFF0A0712)),
-            listOf(Color(0xFF4C1D95), Color(0xFF1E1B4B))
+            listOf(Color(0xFF172554), Color(0xFF090D16))
         )
     )
 }
@@ -214,21 +276,29 @@ fun StylePackScreen(
     val menuIdx = when (pack) {
         LarpStylePack.WITTY_ALIEN -> prefs.wittyMenuStyle
         LarpStylePack.BOBBY_FISCHER -> prefs.fischerMenuStyle
+        LarpStylePack.HIKARU_NAKAMURA -> prefs.hikaruMenuStyle
+        LarpStylePack.MAGNUS_CARLSEN -> prefs.magnusMenuStyle
         else -> prefs.levyMenuStyle
     }
     val pieceIdx = when (pack) {
         LarpStylePack.WITTY_ALIEN -> prefs.wittyPieceStyle
         LarpStylePack.BOBBY_FISCHER -> prefs.fischerPieceStyle
+        LarpStylePack.HIKARU_NAKAMURA -> prefs.hikaruPieceStyle
+        LarpStylePack.MAGNUS_CARLSEN -> prefs.magnusPieceStyle
         else -> prefs.levyPieceStyle
     }
     val boardIdx = when (pack) {
         LarpStylePack.WITTY_ALIEN -> prefs.wittyBoardStyle
         LarpStylePack.BOBBY_FISCHER -> prefs.fischerBoardStyle
+        LarpStylePack.HIKARU_NAKAMURA -> prefs.hikaruBoardStyle
+        LarpStylePack.MAGNUS_CARLSEN -> prefs.magnusBoardStyle
         else -> prefs.levyBoardStyle
     }
     val bgIdx = when (pack) {
         LarpStylePack.WITTY_ALIEN -> prefs.wittyBgStyle
         LarpStylePack.BOBBY_FISCHER -> prefs.fischerBgStyle
+        LarpStylePack.HIKARU_NAKAMURA -> prefs.hikaruBgStyle
+        LarpStylePack.MAGNUS_CARLSEN -> prefs.magnusBgStyle
         else -> prefs.levyBgStyle
     }
     val packSoundOn = prefs.isPackSoundOn(pack)
@@ -494,6 +564,8 @@ fun StylePackScreen(
                         val sheetRes = when (pack) {
                             LarpStylePack.WITTY_ALIEN -> R.drawable.pack_witty_alien_sheet
                             LarpStylePack.LEVY_ROZMAN -> R.drawable.pack_levy_rozman_sheet
+                            LarpStylePack.HIKARU_NAKAMURA -> R.drawable.pack_hikaru_nakamura_sheet
+                            LarpStylePack.MAGNUS_CARLSEN -> R.drawable.pack_magnus_carlsen_sheet
                             else -> null
                         }
                         if (sheetRes != null) {
@@ -527,7 +599,7 @@ fun StylePackScreen(
                                         }
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
-                                        if (pack == LarpStylePack.WITTY_ALIEN || pack == LarpStylePack.LEVY_ROZMAN) {
+                                        if (pack != LarpStylePack.BOBBY_FISCHER && pack != LarpStylePack.NONE) {
                                             ChessPieceGraphic(
                                                 piece = ChessPiece(
                                                     if (idx == 1) PieceColor.BLACK else PieceColor.WHITE,
@@ -645,6 +717,8 @@ fun StylePackScreen(
                                     text = when (pack) {
                                         LarpStylePack.WITTY_ALIEN -> if (strings.isVi) "Chỉ nước đi của bạn • Thắng: ET" else "Your moves only • Win: ET song"
                                         LarpStylePack.LEVY_ROZMAN -> if (strings.isVi) "Nước đi: THE ROOK! (chỉ bên bạn) • Thắng: Sắp ra mắt" else "Your moves: THE ROOK! • Win: Coming Soon"
+                                        LarpStylePack.HIKARU_NAKAMURA -> if (strings.isVi) "Âm thanh Hikaru: Sắp ra mắt" else "Hikaru Move & Win sounds: Coming Soon"
+                                        LarpStylePack.MAGNUS_CARLSEN -> if (strings.isVi) "Âm thanh Magnus Carlsen: Sắp ra mắt" else "Magnus Move & Win sounds: Coming Soon"
                                         else -> if (strings.isVi) "Âm thanh Bobby Fischer: Sắp ra mắt" else "Bobby Fischer Move & Win sounds: Coming Soon"
                                     },
                                     color = Color.White.copy(alpha = 0.65f),
@@ -712,7 +786,9 @@ fun StylePackScreen(
                                     }
                                 }
                             }
-                            LarpStylePack.BOBBY_FISCHER -> {
+                            LarpStylePack.BOBBY_FISCHER,
+                            LarpStylePack.HIKARU_NAKAMURA,
+                            LarpStylePack.MAGNUS_CARLSEN -> {
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                                     OutlinedButton(
                                         onClick = {},
@@ -721,7 +797,7 @@ fun StylePackScreen(
                                         colors = ButtonDefaults.outlinedButtonColors(
                                             disabledContentColor = Color.White.copy(alpha = 0.45f)
                                         ),
-                                        modifier = Modifier.weight(1f).height(48.dp).testTag("fischer_move_coming_soon_button")
+                                        modifier = Modifier.weight(1f).height(48.dp).testTag("${pack.key}_move_coming_soon_button")
                                     ) {
                                         Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(15.dp))
                                         Spacer(Modifier.width(4.dp))
@@ -734,7 +810,7 @@ fun StylePackScreen(
                                         colors = ButtonDefaults.outlinedButtonColors(
                                             disabledContentColor = Color.White.copy(alpha = 0.45f)
                                         ),
-                                        modifier = Modifier.weight(1f).height(48.dp).testTag("fischer_win_coming_soon_button")
+                                        modifier = Modifier.weight(1f).height(48.dp).testTag("${pack.key}_win_coming_soon_button")
                                     ) {
                                         Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(15.dp))
                                         Spacer(Modifier.width(4.dp))

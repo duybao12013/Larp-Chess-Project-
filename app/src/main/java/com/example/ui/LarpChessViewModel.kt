@@ -371,16 +371,6 @@ class LarpChessViewModel(
     fun setSelectedAvatarId(avatarId: String) = viewModelScope.launch { prefsRepo.setSelectedAvatarId(avatarId) }
 
     fun setActiveStylePack(pack: LarpStylePack) = viewModelScope.launch {
-        if (pack != LarpStylePack.NONE && !hasActivePremium()) {
-            _snackbar.emit(
-                if (preferences.value.language == AppLanguage.VIETNAMESE) {
-                    "Gói phong cách cần Larp Premium hoặc Free Trial đang mở!"
-                } else {
-                    "Style Packs require Larp Premium or an active Free Trial!"
-                }
-            )
-            return@launch
-        }
         prefsRepo.setActiveStylePack(pack)
     }
 
