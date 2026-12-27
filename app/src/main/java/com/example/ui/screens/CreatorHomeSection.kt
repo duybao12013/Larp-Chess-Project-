@@ -1,5 +1,10 @@
 package com.example.ui.screens
 
+import com.example.ui.components.shimmerSweep
+import com.example.ui.components.riseIn
+import com.example.ui.components.rememberEntrance
+import com.example.ui.components.pressBounce
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -84,7 +89,9 @@ data class CreatorHomeVisualSpec(
     @param:DrawableRes val avatarRes: Int,
     @param:DrawableRes val heroBannerRes: Int,
     @param:DrawableRes val playKingRes: Int,
-    @param:DrawableRes val continueThumbRes: Int
+    @param:DrawableRes val continueThumbRes: Int,
+    val heroAspect: Float,
+    val headerOverHero: Boolean = true
 )
 
 fun creatorHomeSpecFor(pack: LarpStylePack): CreatorHomeVisualSpec? = when (pack) {
@@ -111,7 +118,8 @@ fun creatorHomeSpecFor(pack: LarpStylePack): CreatorHomeVisualSpec? = when (pack
         avatarRes = R.drawable.pack_magnus_carlsen,
         heroBannerRes = R.drawable.magnus_hero_banner,
         playKingRes = R.drawable.magnus_play_king,
-        continueThumbRes = R.drawable.magnus_continue_thumb
+        continueThumbRes = R.drawable.magnus_continue_thumb,
+        heroAspect = 1100f / 400f
     )
     LarpStylePack.HIKARU_NAKAMURA -> CreatorHomeVisualSpec(
         pack = pack,
@@ -136,7 +144,9 @@ fun creatorHomeSpecFor(pack: LarpStylePack): CreatorHomeVisualSpec? = when (pack
         avatarRes = R.drawable.pack_hikaru_nakamura,
         heroBannerRes = R.drawable.hikaru_hero_banner,
         playKingRes = R.drawable.hikaru_play_king,
-        continueThumbRes = R.drawable.hikaru_continue_thumb
+        continueThumbRes = R.drawable.hikaru_continue_thumb,
+        heroAspect = 1100f / 357f,
+        headerOverHero = false
     )
     LarpStylePack.BOBBY_FISCHER -> CreatorHomeVisualSpec(
         pack = pack,
@@ -161,7 +171,8 @@ fun creatorHomeSpecFor(pack: LarpStylePack): CreatorHomeVisualSpec? = when (pack
         avatarRes = R.drawable.pack_bobby_fischer,
         heroBannerRes = R.drawable.bobby_hero_banner,
         playKingRes = R.drawable.bobby_play_king,
-        continueThumbRes = R.drawable.bobby_continue_thumb
+        continueThumbRes = R.drawable.bobby_continue_thumb,
+        heroAspect = 1100f / 449f
     )
     LarpStylePack.LEVY_ROZMAN -> CreatorHomeVisualSpec(
         pack = pack,
@@ -186,7 +197,8 @@ fun creatorHomeSpecFor(pack: LarpStylePack): CreatorHomeVisualSpec? = when (pack
         avatarRes = R.drawable.pack_levy_rozman,
         heroBannerRes = R.drawable.levy_hero_banner,
         playKingRes = R.drawable.levy_play_king,
-        continueThumbRes = R.drawable.levy_continue_thumb
+        continueThumbRes = R.drawable.levy_continue_thumb,
+        heroAspect = 1100f / 447f
     )
     else -> null
 }
@@ -217,6 +229,8 @@ fun CreatorThemedHomeScreen(
     val onlineGames = cloudProfile?.onlineGamesPlayed?.toInt() ?: prefs.guestOnlineGames
     val peakRapid = cloudProfile?.peakRapid?.toInt() ?: prefs.guestPeakRapid
 
+    val entrance = rememberEntrance(spec.pack)
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -225,57 +239,64 @@ fun CreatorThemedHomeScreen(
         contentPadding = PaddingValues(bottom = 18.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // 1. Top Brand Header + Edge-to-Edge Creator Hero Banner
+        // 1. Hero banner with the brand header on top of it (or above it)
         item {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(spec.bgTop)
-                        .padding(horizontal = 14.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Image(
-                        painter = painterResource(spec.avatarRes),
-                        contentDescription = spec.pack.labelEn,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .size(38.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .border(1.5.dp, spec.primaryAccent, RoundedCornerShape(10.dp))
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.Bottom) {
-                        Text("Larp", fontSize = 21.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
-                        Text("Chess", fontSize = 21.sp, fontWeight = FontWeight.ExtraBold, color = spec.brandAccentText)
-                        Text(".com", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Color.White.copy(alpha = 0.85f), modifier = Modifier.padding(bottom = 2.dp))
-                    }
-                    IconButton(onClick = onOpenSearch) {
-                        Icon(Icons.Rounded.Search, contentDescription = strings.navSocial, tint = spec.secondaryAccent, modifier = Modifier.size(26.dp))
-                    }
-                    IconButton(onClick = onOpenSettings) {
-                        Icon(Icons.Rounded.Settings, contentDescription = strings.settings, tint = spec.primaryAccent, modifier = Modifier.size(26.dp))
-                    }
-                }
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(176.dp)
-                ) {
-                    Image(
-                        painter = painterResource(spec.heroBannerRes),
-                        contentDescription = spec.continueTitleEn,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                    // Soft fade into card background at bottom edge
-                    Box(
+            Box(modifier = Modifier.fillMaxWidth().riseIn(entrance, 0)) {
+                val header: @Composable () -> Unit = {
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(28.dp)
-                            .align(Alignment.BottomCenter)
-                            .background(Brush.verticalGradient(listOf(Color.Transparent, spec.bgTop)))
-                    )
+                            .padding(horizontal = 14.dp, vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Image(
+                            painter = painterResource(spec.avatarRes),
+                            contentDescription = spec.pack.labelEn,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(RoundedCornerShape(9.dp))
+                                .border(1.5.dp, spec.primaryAccent, RoundedCornerShape(9.dp))
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.Bottom) {
+                            Text("Larp", fontSize = 19.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
+                            Text("Chess", fontSize = 19.sp, fontWeight = FontWeight.ExtraBold, color = spec.brandAccentText)
+                            Text(".com", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color.White.copy(alpha = 0.85f), modifier = Modifier.padding(bottom = 2.dp))
+                        }
+                        IconButton(onClick = onOpenSearch, modifier = Modifier.size(40.dp).pressBounce()) {
+                            Icon(Icons.Rounded.Search, contentDescription = strings.navSocial, tint = spec.secondaryAccent, modifier = Modifier.size(25.dp))
+                        }
+                        IconButton(onClick = onOpenSettings, modifier = Modifier.size(40.dp).pressBounce()) {
+                            Icon(Icons.Rounded.Settings, contentDescription = strings.settings, tint = spec.primaryAccent, modifier = Modifier.size(25.dp))
+                        }
+                    }
+                }
+                val hero: @Composable () -> Unit = {
+                    Box(modifier = Modifier.fillMaxWidth().aspectRatio(spec.heroAspect)) {
+                        Image(
+                            painter = painterResource(spec.heroBannerRes),
+                            contentDescription = spec.continueTitleEn,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(20.dp)
+                                .align(Alignment.BottomCenter)
+                                .background(Brush.verticalGradient(listOf(Color.Transparent, spec.bgTop)))
+                        )
+                    }
+                }
+                if (spec.headerOverHero) {
+                    hero()
+                    header()
+                } else {
+                    Column {
+                        header()
+                        hero()
+                    }
                 }
             }
         }
@@ -286,6 +307,8 @@ fun CreatorThemedHomeScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 14.dp)
+                    .riseIn(entrance, 1)
+                    .pressBounce()
                     .clickable(onClick = onOpenStore),
                 shape = RoundedCornerShape(14.dp),
                 color = Color(0xFF1F1707),
@@ -307,7 +330,7 @@ fun CreatorThemedHomeScreen(
                     Spacer(Modifier.width(10.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = if (strings.isVi) "Miễn phí trong v1.5!" else "All Style Packs Free in v1.5!",
+                            text = if (strings.isVi) "Dùng thử Premium miễn phí!" else "Try Premium for free!",
                             color = Color.White,
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 14.sp,
@@ -315,7 +338,7 @@ fun CreatorThemedHomeScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = if (strings.isVi) "Không cần mã • Mở khóa ngay cả 5 gói huyền thoại" else "No code needed • All 5 creator packs unlocked",
+                            text = if (strings.isVi) "Đã mở khóa mọi gói phong cách" else "All creator style packs unlocked",
                             color = Color(0xFFE7D39C),
                             fontSize = 11.5.sp,
                             maxLines = 1,
@@ -328,7 +351,7 @@ fun CreatorThemedHomeScreen(
                         color = Color(0xFFE8B949)
                     ) {
                         Text(
-                            text = if (strings.isVi) "XEM" else "OPEN",
+                            text = "TRIAL",
                             color = Color(0xFF14110B),
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 11.5.sp,
@@ -345,6 +368,7 @@ fun CreatorThemedHomeScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 14.dp)
+                    .riseIn(entrance, 2)
                     .clickable { if (isSignedIn) onProfileClick() else onSignInClick() },
                 shape = RoundedCornerShape(16.dp),
                 color = spec.cardBg,
@@ -411,19 +435,21 @@ fun CreatorThemedHomeScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 14.dp)
-                    .height(92.dp)
+                    .height(88.dp)
+                    .riseIn(entrance, 3)
+                    .pressBounce()
                     .clickable(onClick = onPlayNow)
                     .testTag("home_play_now_button"),
                 shape = RoundedCornerShape(18.dp),
                 color = spec.playNowEndColor,
                 border = BorderStroke(1.5.dp, spec.borderColor)
             ) {
-                Box(modifier = Modifier.fillMaxSize()) {
+                Box(modifier = Modifier.fillMaxSize().shimmerSweep()) {
                     Image(
                         painter = painterResource(spec.playKingRes),
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxWidth(0.56f).fillMaxHeight().align(Alignment.CenterStart)
+                        modifier = Modifier.fillMaxWidth(0.62f).fillMaxHeight().align(Alignment.CenterStart)
                     )
                     Box(
                         modifier = Modifier
@@ -431,8 +457,8 @@ fun CreatorThemedHomeScreen(
                             .background(
                                 Brush.horizontalGradient(
                                     0.0f to Color.Transparent,
-                                    0.38f to spec.playNowEndColor.copy(alpha = 0.72f),
-                                    0.64f to spec.playNowEndColor,
+                                    0.40f to Color.Transparent,
+                                    0.62f to spec.playNowEndColor,
                                     1.0f to spec.primaryAccent.copy(alpha = 0.45f)
                                 )
                             )
@@ -464,13 +490,13 @@ fun CreatorThemedHomeScreen(
         // 5. Four Real Working Shortcut Tiles (Puzzles, Analysis, Lessons, Store)
         item {
             Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp).riseIn(entrance, 4),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 CreatorShortcutTile(
                     title = strings.puzzles,
                     icon = Icons.Rounded.Extension,
-                    iconTint = spec.secondaryAccent,
+                    iconTint = spec.primaryAccent,
                     cardBg = spec.cardBg,
                     borderColor = spec.borderColor,
                     onClick = onOpenPuzzles,
@@ -488,7 +514,7 @@ fun CreatorThemedHomeScreen(
                 CreatorShortcutTile(
                     title = strings.lessons,
                     icon = Icons.AutoMirrored.Rounded.MenuBook,
-                    iconTint = spec.secondaryAccent,
+                    iconTint = spec.primaryAccent,
                     cardBg = spec.cardBg,
                     borderColor = spec.borderColor,
                     onClick = onOpenLessons,
@@ -509,7 +535,7 @@ fun CreatorThemedHomeScreen(
         // 6. Continue Playing Section
         item {
             Column(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp).riseIn(entrance, 5),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Row(
@@ -554,8 +580,9 @@ fun CreatorThemedHomeScreen(
                             painter = painterResource(spec.continueThumbRes),
                             contentDescription = spec.continueTitleEn,
                             contentScale = ContentScale.Crop,
+                            alignment = Alignment.CenterEnd,
                             modifier = Modifier
-                                .width(126.dp)
+                                .width(136.dp)
                                 .height(74.dp)
                                 .clip(RoundedCornerShape(12.dp))
                                 .border(1.dp, spec.borderColor, RoundedCornerShape(12.dp))
@@ -585,7 +612,7 @@ fun CreatorThemedHomeScreen(
                                     contentColor = spec.buttonContentColor
                                 ),
                                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-                                modifier = Modifier.fillMaxWidth().height(48.dp)
+                                modifier = Modifier.fillMaxWidth().height(48.dp).pressBounce()
                             ) {
                                 Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(4.dp))
@@ -610,7 +637,7 @@ private fun CreatorShortcutTile(
     modifier: Modifier = Modifier
 ) {
     Surface(
-        modifier = modifier.height(78.dp).clickable(onClick = onClick),
+        modifier = modifier.height(78.dp).pressBounce().clickable(onClick = onClick),
         shape = RoundedCornerShape(14.dp),
         color = cardBg,
         border = BorderStroke(1.2.dp, borderColor)
@@ -629,7 +656,14 @@ private fun CreatorShortcutTile(
                     fontWeight = FontWeight.Bold,
                     fontSize = 11.sp,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                Icon(
+                    Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = iconTint,
+                    modifier = Modifier.size(13.dp)
                 )
             }
         }

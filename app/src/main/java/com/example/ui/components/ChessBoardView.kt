@@ -1,5 +1,7 @@
 package com.example.ui.components
 
+import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
@@ -321,6 +323,22 @@ fun MiniBoardPreview(
 private fun packSpriteRes(pack: LarpStylePack, piece: ChessPiece): Int? {
     val white = piece.color == PieceColor.WHITE
     return when (pack) {
+        LarpStylePack.WITTY_ALIEN -> when (piece.type) {
+            PieceType.PAWN -> if (white) R.drawable.pc_witty_white_pawn else R.drawable.pc_witty_black_pawn
+            PieceType.ROOK -> if (white) R.drawable.pc_witty_white_rook else R.drawable.pc_witty_black_rook
+            PieceType.KNIGHT -> if (white) R.drawable.pc_witty_white_knight else R.drawable.pc_witty_black_knight
+            PieceType.BISHOP -> if (white) R.drawable.pc_witty_white_bishop else R.drawable.pc_witty_black_bishop
+            PieceType.QUEEN -> if (white) R.drawable.pc_witty_white_queen else R.drawable.pc_witty_black_queen
+            PieceType.KING -> if (white) R.drawable.pc_witty_white_king else R.drawable.pc_witty_black_king
+        }
+        LarpStylePack.LEVY_ROZMAN -> when (piece.type) {
+            PieceType.PAWN -> if (white) R.drawable.pc_levy_white_pawn else R.drawable.pc_levy_black_pawn
+            PieceType.ROOK -> if (white) R.drawable.pc_levy_white_rook else R.drawable.pc_levy_black_rook
+            PieceType.KNIGHT -> if (white) R.drawable.pc_levy_white_knight else R.drawable.pc_levy_black_knight
+            PieceType.BISHOP -> if (white) R.drawable.pc_levy_white_bishop else R.drawable.pc_levy_black_bishop
+            PieceType.QUEEN -> if (white) R.drawable.pc_levy_white_queen else R.drawable.pc_levy_black_queen
+            PieceType.KING -> if (white) R.drawable.pc_levy_white_king else R.drawable.pc_levy_black_king
+        }
         LarpStylePack.HIKARU_NAKAMURA -> when (piece.type) {
             PieceType.PAWN -> if (white) R.drawable.pc_hikaru_white_pawn else R.drawable.pc_hikaru_black_pawn
             PieceType.ROOK -> if (white) R.drawable.pc_hikaru_white_rook else R.drawable.pc_hikaru_black_rook
@@ -339,6 +357,32 @@ private fun packSpriteRes(pack: LarpStylePack, piece: ChessPiece): Int? {
         }
         else -> null
     }
+}
+
+/** The piece-set swatches recolour the accents by rotating the hue of the images. */
+private fun packVariantFilter(pack: LarpStylePack, variant: Int): ColorFilter? {
+    val degrees = when (pack) {
+        LarpStylePack.WITTY_ALIEN -> floatArrayOf(0f, 160f, 80f, -60f)
+        LarpStylePack.HIKARU_NAKAMURA -> floatArrayOf(0f, -35f, 35f, 65f)
+        else -> floatArrayOf(0f, -25f, 170f, 100f)
+    }.getOrElse(variant) { 0f }
+    if (degrees == 0f) return null
+    val rad = Math.toRadians(degrees.toDouble())
+    val c = kotlin.math.cos(rad).toFloat()
+    val s = kotlin.math.sin(rad).toFloat()
+    val r = 0.213f
+    val g = 0.715f
+    val b = 0.072f
+    return ColorFilter.colorMatrix(
+        ColorMatrix(
+            floatArrayOf(
+                r + c * (1 - r) - s * r, g - c * g - s * g, b - c * b + s * (1 - b), 0f, 0f,
+                r - c * r + s * 0.143f, g + c * (1 - g) + s * 0.140f, b - c * b - s * 0.283f, 0f, 0f,
+                r - c * r - s * (1 - r), g - c * g + s * g, b + c * (1 - b) + s * b, 0f, 0f,
+                0f, 0f, 0f, 1f, 0f
+            )
+        )
+    )
 }
 
 @Composable
@@ -365,13 +409,14 @@ fun ChessPieceGraphic(
     }
     val highlight = if (piece.color == PieceColor.WHITE) Color.White else Color.White.copy(alpha = 0.22f)
 
-    // Hikaru and Magnus packs use pre-rendered piece images.
+    // Creator style packs use pre-rendered piece images.
     val spriteRes = packSpriteRes(activeStylePack, piece)
     if (spriteRes != null) {
         Image(
             painter = painterResource(spriteRes),
             contentDescription = null,
             contentScale = ContentScale.Fit,
+            colorFilter = packVariantFilter(activeStylePack, packPieceVariant),
             modifier = modifier.size(size)
         )
         return
@@ -382,8 +427,6 @@ fun ChessPieceGraphic(
         val h = this.size.height
         val sw = w * 0.055f
         when (activeStylePack) {
-            LarpStylePack.WITTY_ALIEN -> drawWittyAlienPiece(piece, packPieceVariant, w, h)
-            LarpStylePack.LEVY_ROZMAN -> drawLevyRozmanPiece(piece, packPieceVariant, w, h)
             else -> when (piece.type) {
                 PieceType.PAWN -> drawPawn(w, h, fill, stroke, highlight, sw)
                 PieceType.ROOK -> drawRook(w, h, fill, stroke, highlight, sw)

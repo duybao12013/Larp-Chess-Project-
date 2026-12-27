@@ -311,7 +311,10 @@ fun LarpChessApp(vm: LarpChessViewModel = viewModel()) {
                                 val selected = route == dest
                                 NavigationBarItem(
                                     selected = selected,
-                                    onClick = { route = dest },
+                                    onClick = {
+                                        vm.feedback.playEffect(com.example.ui.SfxType.CLICK, prefs.soundEnabled)
+                                        route = dest
+                                    },
                                     icon = {
                                         Icon(
                                             imageVector = if (selected) icons.first else icons.second,
@@ -354,7 +357,10 @@ fun LarpChessApp(vm: LarpChessViewModel = viewModel()) {
                                 val selected = route == dest
                                 NavigationRailItem(
                                     selected = selected,
-                                    onClick = { route = dest },
+                                    onClick = {
+                                        vm.feedback.playEffect(com.example.ui.SfxType.CLICK, prefs.soundEnabled)
+                                        route = dest
+                                    },
                                     icon = { Icon(if (selected) icons.first else icons.second, contentDescription = label) },
                                     label = { Text(label, maxLines = 1) },
                                     colors = NavigationRailItemDefaults.colors(
@@ -380,6 +386,7 @@ fun LarpChessApp(vm: LarpChessViewModel = viewModel()) {
                             isAdmin = isAdmin,
                             hasPremiumAccess = hasPremiumAccess,
                             isGlobalTrialActive = !hasPersonalPro && trialActive,
+                            onUiSound = { vm.feedback.playEffect(com.example.ui.SfxType.CLICK, prefs.soundEnabled) },
                             onPlayNow = { route = AppRoute.PlayHub },
                             onSignInClick = { vm.openAuthSheet() },
                             onProfileClick = { vm.openUsernameDialog() },
@@ -665,6 +672,10 @@ fun LarpChessApp(vm: LarpChessViewModel = viewModel()) {
                             isGlobalTrialActive = !hasPersonalPro && trialActive,
                             feedback = vm.feedback,
                             onTogglePack = { enable ->
+                                vm.feedback.playEffect(
+                                    if (enable) com.example.ui.SfxType.GAME_START else com.example.ui.SfxType.CLICK,
+                                    prefs.soundEnabled
+                                )
                                 vm.setActiveStylePack(if (enable) r.pack else com.example.data.LarpStylePack.NONE)
                             },
                             onRequirePremium = { route = AppRoute.Store },

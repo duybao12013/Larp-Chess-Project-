@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import com.example.ui.components.PackEnterEffect
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -101,7 +102,8 @@ fun HomeScreen(
     onOpenStore: () -> Unit,
     onOpenSearch: () -> Unit,
     onOpenSettings: () -> Unit,
-    onOpenStats: () -> Unit
+    onOpenStats: () -> Unit,
+    onUiSound: () -> Unit = {}
 ) {
     val accent = MaterialTheme.colorScheme.primary
     val dailyPuzzle = ChessContent.puzzles.first()
@@ -119,25 +121,31 @@ fun HomeScreen(
     val selectedAvatarRes = BotCatalog.findAvatarRes(prefs.selectedAvatarId)
 
     val activePack = prefs.activeStylePack
+    fun withSound(action: () -> Unit): () -> Unit = {
+        onUiSound()
+        action()
+    }
     if (activePack == com.example.data.LarpStylePack.WITTY_ALIEN) {
-        WittyAlienHomeScreen(
-            strings = strings,
-            prefs = prefs,
-            cloudProfile = cloudProfile,
-            globalTrial = globalTrial,
-            isSignedIn = isSignedIn,
-            isAdmin = isAdmin,
-            onPlayNow = onPlayNow,
-            onSignInClick = onSignInClick,
-            onProfileClick = onProfileClick,
-            onOpenPuzzles = onOpenPuzzles,
-            onOpenAnalysis = onOpenAnalysis,
-            onOpenLessons = onOpenLessons,
-            onOpenStore = onOpenStore,
-            onOpenSearch = onOpenSearch,
-            onOpenSettings = onOpenSettings,
-            onOpenStats = onOpenStats
-        )
+        PackEnterEffect(activePack) {
+            WittyAlienHomeScreen(
+                strings = strings,
+                prefs = prefs,
+                cloudProfile = cloudProfile,
+                globalTrial = globalTrial,
+                isSignedIn = isSignedIn,
+                isAdmin = isAdmin,
+                onPlayNow = withSound(onPlayNow),
+                onSignInClick = withSound(onSignInClick),
+                onProfileClick = withSound(onProfileClick),
+                onOpenPuzzles = withSound(onOpenPuzzles),
+                onOpenAnalysis = withSound(onOpenAnalysis),
+                onOpenLessons = withSound(onOpenLessons),
+                onOpenStore = withSound(onOpenStore),
+                onOpenSearch = withSound(onOpenSearch),
+                onOpenSettings = withSound(onOpenSettings),
+                onOpenStats = withSound(onOpenStats)
+            )
+        }
         return
     }
     val creatorSpec = creatorHomeSpecFor(activePack)
@@ -149,16 +157,16 @@ fun HomeScreen(
             cloudProfile = cloudProfile,
             isSignedIn = isSignedIn,
             isAdmin = isAdmin,
-            onPlayNow = onPlayNow,
-            onSignInClick = onSignInClick,
-            onProfileClick = onProfileClick,
-            onOpenPuzzles = onOpenPuzzles,
-            onOpenAnalysis = onOpenAnalysis,
-            onOpenLessons = onOpenLessons,
-            onOpenStore = onOpenStore,
-            onOpenSearch = onOpenSearch,
-            onOpenSettings = onOpenSettings,
-            onOpenStats = onOpenStats
+            onPlayNow = withSound(onPlayNow),
+            onSignInClick = withSound(onSignInClick),
+            onProfileClick = withSound(onProfileClick),
+            onOpenPuzzles = withSound(onOpenPuzzles),
+            onOpenAnalysis = withSound(onOpenAnalysis),
+            onOpenLessons = withSound(onOpenLessons),
+            onOpenStore = withSound(onOpenStore),
+            onOpenSearch = withSound(onOpenSearch),
+            onOpenSettings = withSound(onOpenSettings),
+            onOpenStats = withSound(onOpenStats)
         )
         return
     }

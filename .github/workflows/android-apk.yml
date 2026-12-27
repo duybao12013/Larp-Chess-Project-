@@ -306,7 +306,7 @@ jobs:
           elif [ -n "$VERSION" ]; then
             VERSION="v${VERSION}"
           else
-            VERSION="v1.5"
+            VERSION="v1.6"
           fi
           SAFE_VERSION="$(echo "$VERSION" | tr '/ ' '--')"
           OUT_FILE="LarpChess-${SAFE_VERSION}.apk"
@@ -327,28 +327,14 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.RELEASE_TAG }}
-          name: "LarpChess ${{ env.RELEASE_TAG }} — Creator Legends Mega Update"
+          name: "LarpChess ${{ env.RELEASE_TAG }} — Graphics fix"
           body: |
-            ## 🚀 LarpChess v1.5 — Creator Legends Mega Update
+            ## Graphics fix
 
-            ### ✨ What's New in v1.5
-            - **Magnus Carlsen Style Pack**: Custom black-and-gold marble **Home Menu**, crowned gold **`M`-crest** chess pieces (white & black sets), marble board swatches, and official showcase sheet.
-            - **Hikaru Style Pack**: Custom neon violet smoke **Home Menu**, glowing purple **`H`-crest** chess pieces (white & black sets), purple board swatches, and official showcase sheet.
-            - **Bobby Fischer Home Menu**: Vintage noir & gold themed Home Menu with matching portrait banner, `Play Now` king card, quick shortcuts, and Continue Playing card.
-            - **Levy Rozman (GothamChess) Home Menu**: Refreshed Gotham blue & gold themed Home Menu, updated showcase styling, and the punchy **"THE ROOK!"** move sound (1.2s clean cut).
-            - **Dynamic Matching Navigation**: Bottom navigation bar and tablet navigation rail automatically shift colors to match whichever Creator Legend style is active.
-            - **Live Quick Shortcuts**: Every themed Home Menu wires **Puzzles, Analysis, Lessons, and Store** directly to real working screens.
-            - **Coming Soon Audio Slots**: Clean disabled preview toggles for Hikaru, Magnus, Bobby Fischer, and Levy Win voice/sound effects.
-
-            ### 🎁 What's Free Right Now
-            - **All 5 Creator Style Packs Unlocked Directly**: **Magnus Carlsen, Hikaru Nakamura, Witty Aliens, Bobby Fischer, and Levy Rozman** are completely **free with no redeem code required** and no account lock.
-            - **Core Chess**: Full offline Pass & Play, 25 Ranked Elo Ladder Bots, Puzzles, Lessons, and Post-Game Analysis.
-            - **Online & Social**: Online multiplayer, leaderboards, Friends system, premove, and unique changeable `@username`.
-            - **Themes & Boards**: Classic & Walnut Wood boards, Classic pieces, Obsidian & Emerald Arena wallpapers, and full Dark/Light + Accent colors.
-
-            ### 🔊 Sounds — Coming Soon
-            - **Live Now (Your Moves Only)**: Witty Aliens Move & Win sounds, plus Levy Rozman **"THE ROOK!"** Move sound.
-            - **Coming Soon**: Hikaru Move & Win, Magnus Carlsen Move & Win, Levy Rozman Win, and Bobby Fischer Move & Win.
+            - New image piece sets for Witty Aliens, Levy Rozman, Hikaru and Magnus style packs
+            - Rebuilt home menu artwork and layout for Levy Rozman, Bobby Fischer, Magnus and Hikaru
+            - Entrance, press and shimmer effects on themed menus
+            - Tap sounds for menu buttons and style packs
           files: ${{ env.APK_FILE }}
           generate_release_notes: true
           make_latest: true
