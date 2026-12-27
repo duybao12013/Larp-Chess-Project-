@@ -3,6 +3,10 @@ package com.example.ui.components
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
+import com.example.R
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -314,6 +318,29 @@ fun MiniBoardPreview(
     }
 }
 
+private fun packSpriteRes(pack: LarpStylePack, piece: ChessPiece): Int? {
+    val white = piece.color == PieceColor.WHITE
+    return when (pack) {
+        LarpStylePack.HIKARU_NAKAMURA -> when (piece.type) {
+            PieceType.PAWN -> if (white) R.drawable.pc_hikaru_white_pawn else R.drawable.pc_hikaru_black_pawn
+            PieceType.ROOK -> if (white) R.drawable.pc_hikaru_white_rook else R.drawable.pc_hikaru_black_rook
+            PieceType.KNIGHT -> if (white) R.drawable.pc_hikaru_white_knight else R.drawable.pc_hikaru_black_knight
+            PieceType.BISHOP -> if (white) R.drawable.pc_hikaru_white_bishop else R.drawable.pc_hikaru_black_bishop
+            PieceType.QUEEN -> if (white) R.drawable.pc_hikaru_white_queen else R.drawable.pc_hikaru_black_queen
+            PieceType.KING -> if (white) R.drawable.pc_hikaru_white_king else R.drawable.pc_hikaru_black_king
+        }
+        LarpStylePack.MAGNUS_CARLSEN -> when (piece.type) {
+            PieceType.PAWN -> if (white) R.drawable.pc_magnus_white_pawn else R.drawable.pc_magnus_black_pawn
+            PieceType.ROOK -> if (white) R.drawable.pc_magnus_white_rook else R.drawable.pc_magnus_black_rook
+            PieceType.KNIGHT -> if (white) R.drawable.pc_magnus_white_knight else R.drawable.pc_magnus_black_knight
+            PieceType.BISHOP -> if (white) R.drawable.pc_magnus_white_bishop else R.drawable.pc_magnus_black_bishop
+            PieceType.QUEEN -> if (white) R.drawable.pc_magnus_white_queen else R.drawable.pc_magnus_black_queen
+            PieceType.KING -> if (white) R.drawable.pc_magnus_white_king else R.drawable.pc_magnus_black_king
+        }
+        else -> null
+    }
+}
+
 @Composable
 fun ChessPieceGraphic(
     piece: ChessPiece,
@@ -338,6 +365,18 @@ fun ChessPieceGraphic(
     }
     val highlight = if (piece.color == PieceColor.WHITE) Color.White else Color.White.copy(alpha = 0.22f)
 
+    // Hikaru and Magnus packs use pre-rendered piece images.
+    val spriteRes = packSpriteRes(activeStylePack, piece)
+    if (spriteRes != null) {
+        Image(
+            painter = painterResource(spriteRes),
+            contentDescription = null,
+            contentScale = ContentScale.Fit,
+            modifier = modifier.size(size)
+        )
+        return
+    }
+
     Canvas(modifier = modifier.size(size)) {
         val w = this.size.width
         val h = this.size.height
@@ -345,8 +384,6 @@ fun ChessPieceGraphic(
         when (activeStylePack) {
             LarpStylePack.WITTY_ALIEN -> drawWittyAlienPiece(piece, packPieceVariant, w, h)
             LarpStylePack.LEVY_ROZMAN -> drawLevyRozmanPiece(piece, packPieceVariant, w, h)
-            LarpStylePack.HIKARU_NAKAMURA -> drawHikaruPiece(piece, packPieceVariant, w, h)
-            LarpStylePack.MAGNUS_CARLSEN -> drawMagnusPiece(piece, packPieceVariant, w, h)
             else -> when (piece.type) {
                 PieceType.PAWN -> drawPawn(w, h, fill, stroke, highlight, sw)
                 PieceType.ROOK -> drawRook(w, h, fill, stroke, highlight, sw)
