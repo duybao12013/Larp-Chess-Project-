@@ -1,15 +1,14 @@
 package com.example
 
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.isRoot
-import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import com.example.data.AppLanguage
@@ -31,13 +30,8 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [36], qualifiers = "w411dp-h915dp-xhdpi")
 class ScreenshotTest {
-    init {
-        // Without this Robolectric cannot capture Compose content.
-        System.setProperty("robolectric.pixelCopyRenderMode", "hardware")
-    }
-
     @get:Rule
-    val rule = createComposeRule()
+    val rule = createAndroidComposeRule<ComponentActivity>()
 
     private val strings = stringsFor(AppLanguage.VIETNAMESE)
 
@@ -45,11 +39,18 @@ class ScreenshotTest {
         LarpChessTheme { Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { content() } }
     }
 
+    /** Draws the activity's view tree in software; Compose's captureToImage times out under Robolectric. */
+    private fun draw(name: String) {
+        val view = rule.activity.window.decorView
+        val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        rule.runOnUiThread { view.draw(Canvas(bitmap)) }
+        val dir = File("build/screens").apply { mkdirs() }
+        File(dir, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
     private fun save(name: String) {
         rule.waitForIdle()
-        val dir = File("build/screens").apply { mkdirs() }
-        val bitmap = rule.onAllNodes(isRoot())[0].captureToImage().asAndroidBitmap()
-        File(dir, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        draw(name)
     }
 
     @Test
@@ -91,8 +92,6 @@ class ScreenshotTest {
         rule.mainClock.advanceTimeByFrame()
         rule.onNodeWithTag("social_tab_2").performClick()
         rule.mainClock.advanceTimeBy(600)
-        val dir = File("build/screens").apply { mkdirs() }
-        val bitmap = rule.onAllNodes(isRoot())[0].captureToImage().asAndroidBitmap()
-        File(dir, "ranking.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        draw("ranking")
     }
 }
