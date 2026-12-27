@@ -14,6 +14,7 @@ import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.emitAll
@@ -21,6 +22,8 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
 import kotlin.random.Random
+
+const val LEADERBOARD_REFRESH_MS = 60_000L
 
 class FirestoreRepository(private val db: FirebaseFirestore) {
 
@@ -512,30 +515,99 @@ class FirestoreRepository(private val db: FirebaseFirestore) {
         Result.failure(e)
     }
 
+    /** Top players, re-read once a minute while something is collecting. */
     fun observeLeaderboard(): Flow<List<PublicProfile>> = flow {
-        if (auth.currentUser == null) {
-            emit(emptyList())
-            return@flow
-        }
-        val path = "publicProfiles"
-        emitAll(
-            db.collection(path)
-                .whereEqualTo("publicVisible", true)
-                .limit(50)
-                .snapshots()
-                .map { snap ->
+        while (auth.currentUser != null) {
+            try {
+                val snap = db.collection("publicProfiles")
+                    .whereEqualTo("publicVisible", true)
+                    .limit(100)
+                    .get()
+                    .await()
+                emit(
                     snap.toObjects(PublicProfile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
                         .sortedByDescending { it.rapidRating }
-                }
-                .catch { error ->
-                    val fsErr = unwrapFirestoreError(error)
-                    if (fsErr == null && error is CancellationException) throw error
-                    if (auth.currentUser != null) {
-                        handleFirestoreError(fsErr ?: error, OperationType.LIST, path)
-                    }
-                    throw error
-                }
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                handleFirestoreError(e, OperationType.LIST, "publicProfiles")
+            }
+            delay(LEADERBOARD_REFRESH_MS)
+        }
+    }
+
+    /** Caption and picture are written separately so rating updates never depend on them. */
+    suspend fun updateProfileCard(caption: String, avatarB64: String, targetUid: String? = null): Result<Unit> {
+        val uid = targetUid ?: currentUserId() ?: return Result.failure(IllegalStateException("Not signed in"))
+        return try {
+            db.collection("publicProfiles").document(uid).update(
+                mapOf(
+                    "caption" to caption.trim().take(80),
+                    "avatarB64" to avatarB64,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, "publicProfiles/$uid")
+            Result.failure(e)
+        }
+    }
+
+    // --- Admin: player Elo ---
+
+    suspend fun adminListUsers(): Result<List<UserProfile>> = try {
+        Result.success(
+            db.collection("users").limit(500).get().await()
+                .toObjects(UserProfile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                .sortedByDescending { it.rapidRating }
         )
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        handleFirestoreError(e, OperationType.LIST, "users")
+        Result.failure(e)
+    }
+
+    suspend fun adminSetElo(user: UserProfile, elo: Int): Result<Unit> {
+        val uid = user.docId.ifBlank { user.userId }
+        val value = elo.coerceIn(100, 4000).toLong()
+        return try {
+            val publicRef = db.collection("publicProfiles").document(uid)
+            val hasPublic = publicRef.get().await().exists()
+            val batch = db.batch()
+            batch.update(
+                db.collection("users").document(uid),
+                mapOf(
+                    "rapidRating" to value,
+                    "blitzRating" to value,
+                    "bulletRating" to value,
+                    "peakRapid" to maxOf(user.peakRapid, value),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            )
+            if (hasPublic) {
+                batch.update(
+                    publicRef,
+                    mapOf(
+                        "rapidRating" to value,
+                        "blitzRating" to value,
+                        "bulletRating" to value,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+            }
+            batch.commit().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, "users/$uid")
+            Result.failure(e)
+        }
     }
 
     // --- Online Play ---
@@ -838,10 +910,7 @@ class FirestoreRepository(private val db: FirebaseFirestore) {
         val path = "onlineMatches/$matchId"
         return try {
             db.document(path).update(
-                mapOf(
-                    "drawOfferBy" to offerByUid.take(128),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
+                mapOf("drawOfferBy" to offerByUid.take(128))
             ).await()
             Result.success(Unit)
         } catch (e: CancellationException) {

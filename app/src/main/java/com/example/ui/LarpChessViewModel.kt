@@ -9,6 +9,8 @@ import com.example.chess.EloRatingSystem
 import com.example.chess.GameAnalysisResult
 import com.example.chess.OnlineEloOutcome
 import com.example.chess.StartingSkillTier
+import com.example.chess.Ladder
+import com.example.data.ladderWinsOf
 import com.example.data.AccentPalette
 import com.example.data.AccountAuthHelper
 import com.example.data.AppLanguage
@@ -63,8 +65,10 @@ sealed interface AppRoute {
         val timeControlSec: Int = 600,
         val playerIsWhite: Boolean = true,
         val timeControlKey: String = "rapid",
-        val botId: String = "level_6"
+        val botId: String = "level_6",
+        val ladder: Boolean = false
     ) : AppRoute
+    data object Ladder : AppRoute
     data class OnlineGame(val matchId: String) : AppRoute
     data class Puzzles(val startIndex: Int = 0) : AppRoute
     data class Lessons(val lessonId: String? = null) : AppRoute
@@ -603,6 +607,7 @@ class LarpChessViewModel(
         analysis: GameAnalysisResult?,
         vsAi: Boolean = false,
         botId: String = "level_6",
+        ladder: Boolean = false,
         onEloSettled: ((OnlineEloOutcome) -> Unit)? = null
     ) {
         viewModelScope.launch {
@@ -641,7 +646,7 @@ class LarpChessViewModel(
                 firestoreRepo.saveGame(saved)
             }
 
-            if (vsAi) {
+            if (vsAi && ladder) {
                 val bot = BotCatalog.findBot(botId)
                 val prefs = preferences.value
                 val cp = cloudProfile.value
@@ -662,7 +667,15 @@ class LarpChessViewModel(
                     hasBeatenAdminBefore = cp?.hasBeatenAdmin ?: false,
                     opponentTitle = "",
                     opponentIsAdmin = false
-                )
+                ).let { normal ->
+                    val uid = _firebaseUser.value?.uid
+                    val result = Ladder.settle(currentElo, normal.newElo, bot, outcomeForUser == 1, prefs.ladderWinsOf(uid))
+                    if (outcomeForUser == 1) prefsRepo.recordLadderWin(uid ?: "guest", bot.id)
+                    if (result.promoted) {
+                        _snackbar.emit(if (prefs.language == AppLanguage.VIETNAMESE) "Lên rank! ${result.newElo} Elo" else "Promoted! ${result.newElo} Elo")
+                    }
+                    normal.copy(newElo = result.newElo, delta = result.newElo - currentElo)
+                }
                 val prevStreak = cp?.currentWinStreak?.toInt() ?: prefs.guestWinStreak
                 val newStreak = if (outcomeForUser == 1) prevStreak + 1 else 0
                 val newBest = maxOf(cp?.bestWinStreak?.toInt() ?: prefs.guestBestWinStreak, newStreak)

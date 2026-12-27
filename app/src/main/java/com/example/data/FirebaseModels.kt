@@ -156,6 +156,8 @@ data class PublicProfile(
     val rankTitle: String = "",
     val hasBeatenAdmin: Boolean = false,
     val isAdminBadge: Boolean = false,
+    val caption: String = "",
+    val avatarB64: String = "",
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
 

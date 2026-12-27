@@ -423,6 +423,10 @@ fun AdminConsoleScreen(
             }
         }
 
+        item {
+            AdminEloSection(repo, strings.isVi, enabled = isCloudAdmin, onShowMessage = onShowMessage)
+        }
+
         // Global Free Trial Premium Tool (Admin opens Premium for any time or until turned off)
         item {
             val isTrialActive = globalTrial?.isActive() == true

@@ -69,6 +69,9 @@ import com.example.ui.theme.ElectricBlue
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.NeonGreen
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import androidx.compose.runtime.produceState
+import android.os.SystemClock
 
 @Composable
 fun OnlineGameScreen(
@@ -102,6 +105,41 @@ fun OnlineGameScreen(
     val m = match
     var profileUid by remember { mutableStateOf<String?>(null) }
     profileUid?.let { uid -> PlayerProfileDialog(uid, repo, strings.isVi) { profileUid = null } }
+    // Time used by the side to move, measured locally so device clock skew cannot affect live games.
+    val seenSnapshot = remember(matchId) { booleanArrayOf(false) }
+    val turnStartedAt = remember(matchId, m?.movesUci, m?.status) {
+        val now = SystemClock.elapsedRealtime()
+        if (m == null) now else {
+            val first = !seenSnapshot[0]
+            seenSnapshot[0] = true
+            val sinceUpdate = System.currentTimeMillis() - (m.updatedAt?.toDate()?.time ?: System.currentTimeMillis())
+            if (first) now - sinceUpdate.coerceIn(0L, m.timeControlSec * 1000L) else now
+        }
+    }
+    var tick by remember(matchId) { mutableStateOf(SystemClock.elapsedRealtime()) }
+    LaunchedEffect(m?.status) {
+        while (m?.status == "ACTIVE") {
+            tick = SystemClock.elapsedRealtime()
+            delay(200)
+        }
+    }
+    fun remaining(white: Boolean, now: Long): Long {
+        if (m == null) return 0L
+        val stored = if (white) m.whiteRemainingMs else m.blackRemainingMs
+        val running = m.status == "ACTIVE" && (m.turn == "WHITE") == white
+        return if (running) (stored - (now - turnStartedAt).coerceAtLeast(0L)).coerceAtLeast(0L) else stored
+    }
+    val whiteClock = remaining(true, tick)
+    val blackClock = remaining(false, tick)
+    val flagged = m != null && m.status == "ACTIVE" && (if (m.turn == "WHITE") whiteClock else blackClock) <= 0L
+    LaunchedEffect(flagged, m?.movesUci) {
+        if (!flagged || m == null) return@LaunchedEffect
+        val whiteFlagged = m.turn == "WHITE"
+        val winner = if (whiteFlagged) m.guestUid else m.whiteUid
+        // The player who ran out reports at once; the opponent waits briefly in case a move is in flight.
+        if ((if (whiteFlagged) m.whiteUid else m.guestUid) != currentUid) delay(3000)
+        repo.finishOnlineMatch(m.docId, winner, "TIMEOUT")
+    }
     LaunchedEffect(m?.whiteUid) {
         if (m != null && m.whiteUid != currentUid) flipped = true
     }
@@ -276,13 +314,20 @@ fun OnlineGameScreen(
             )
         }
         val opponentUid = m.memberUids.firstOrNull { it != currentUid }
+        val opponentPicture by produceState("", opponentUid) {
+            value = opponentUid?.let { repo.getPublicProfile(it).getOrNull()?.avatarB64 }.orEmpty()
+        }
+        val myPicture by produceState("", currentUid) {
+            value = repo.getPublicProfile(currentUid).getOrNull()?.avatarB64.orEmpty()
+        }
         PlayerStrip(
             modifier = Modifier.clickable(enabled = opponentUid != null) { profileUid = opponentUid },
             name = EloRanks.tag(opponentName, oppElo),
-            clockMs = if (myColor == PieceColor.WHITE) m.blackRemainingMs else m.whiteRemainingMs,
+            clockMs = if (myColor == PieceColor.WHITE) blackClock else whiteClock,
             isActive = m.status == "ACTIVE" && !isMyTurn,
             capturedGlyphs = "",
-            advantage = 0
+            advantage = 0,
+            pictureB64 = opponentPicture
         )
 
         // Auto-execute queued premove when it becomes my turn
@@ -320,6 +365,9 @@ fun OnlineGameScreen(
                         useWittyAlienMove = activeStylePack == LarpStylePack.WITTY_ALIEN && prefs.wittySoundEnabled,
                         useLevyMove = activeStylePack == LarpStylePack.LEVY_ROZMAN && prefs.levySoundEnabled
                     )
+                    val movedAt = SystemClock.elapsedRealtime()
+                    val whiteLeft = remaining(true, movedAt)
+                    val blackLeft = remaining(false, movedAt)
                     scope.launch {
                         repo.submitOnlineMove(
                             matchId = m.docId,
@@ -327,8 +375,8 @@ fun OnlineGameScreen(
                             movesUci = allUci,
                             lastMoveUci = move.toUci(),
                             nextTurn = next.turn.name,
-                            whiteRemainingMs = m.whiteRemainingMs,
-                            blackRemainingMs = m.blackRemainingMs,
+                            whiteRemainingMs = whiteLeft,
+                            blackRemainingMs = blackLeft,
                             isFinished = st.isGameOver,
                             winnerUid = winnerUid,
                             resultReason = if (st.isGameOver) st.name else ""
@@ -355,7 +403,7 @@ fun OnlineGameScreen(
             legalTargets = if (isMyTurn) legalTargets else emptySet(),
             lastMove = lastPair,
             showLegalHints = prefs.showLegalMoves,
-            interactive = m.status == "ACTIVE",
+            interactive = m.status == "ACTIVE" && !flagged,
             activeStylePack = activeStylePack,
             packPieceVariant = packPieceVariant,
             premove = premove,
@@ -431,6 +479,9 @@ fun OnlineGameScreen(
                                 feedback.playEffect(endSfx, prefs.soundEnabled, prefs.vibrationEnabled)
                             }
                         }
+                        val movedAt = SystemClock.elapsedRealtime()
+                        val whiteLeft = remaining(true, movedAt)
+                        val blackLeft = remaining(false, movedAt)
                         scope.launch {
                             repo.submitOnlineMove(
                                 matchId = m.docId,
@@ -438,8 +489,8 @@ fun OnlineGameScreen(
                                 movesUci = allUci,
                                 lastMoveUci = move.toUci(),
                                 nextTurn = next.turn.name,
-                                whiteRemainingMs = m.whiteRemainingMs,
-                                blackRemainingMs = m.blackRemainingMs,
+                                whiteRemainingMs = whiteLeft,
+                                blackRemainingMs = blackLeft,
                                 isFinished = st.isGameOver,
                                 winnerUid = winnerUid,
                                 resultReason = if (st.isGameOver) st.name else ""
@@ -476,11 +527,12 @@ fun OnlineGameScreen(
         PlayerStrip(
             modifier = Modifier.clickable { profileUid = currentUid },
             name = EloRanks.tag(selfName, selfElo),
-            clockMs = if (myColor == PieceColor.WHITE) m.whiteRemainingMs else m.blackRemainingMs,
+            clockMs = if (myColor == PieceColor.WHITE) whiteClock else blackClock,
             isActive = isMyTurn,
             capturedGlyphs = "",
             advantage = 0,
-            avatarRes = userAvatarRes
+            avatarRes = userAvatarRes,
+            pictureB64 = myPicture
         )
         Row(
             modifier = Modifier.fillMaxWidth(),

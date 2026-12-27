@@ -86,6 +86,8 @@ service cloud.firestore {
              (!('rankTitle' in data) || (data.rankTitle is string && data.rankTitle.size() <= 20)) &&
              (!('hasBeatenAdmin' in data) || data.hasBeatenAdmin is bool) &&
              (!('isAdminBadge' in data) || data.isAdminBadge is bool) &&
+             (!('caption' in data) || (data.caption is string && data.caption.size() <= 80)) &&
+             (!('avatarB64' in data) || (data.avatarB64 is string && data.avatarB64.size() <= 30000)) &&
              isValidTimestamp(data.updatedAt);
     }
 
@@ -249,7 +251,7 @@ service cloud.firestore {
                        incoming().userId == existing().userId && (
                          isAdmin() ||
                          (request.auth.uid == userId &&
-                          incoming().diff(existing()).affectedKeys().hasOnly(['username', 'usernameLower', 'rapidRating', 'blitzRating', 'bulletRating', 'puzzleRating', 'wins', 'losses', 'draws', 'proBadge', 'publicVisible', 'rankTitle', 'hasBeatenAdmin', 'isAdminBadge', 'updatedAt']))
+                          incoming().diff(existing()).affectedKeys().hasOnly(['username', 'usernameLower', 'rapidRating', 'blitzRating', 'bulletRating', 'puzzleRating', 'wins', 'losses', 'draws', 'proBadge', 'publicVisible', 'rankTitle', 'hasBeatenAdmin', 'isAdminBadge', 'caption', 'avatarB64', 'updatedAt']))
                        );
 
       allow delete: if isAdmin();

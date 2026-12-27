@@ -62,6 +62,8 @@ import com.example.data.WallpaperTheme
 import com.example.ui.AppRoute
 import com.example.ui.LarpChessViewModel
 import com.example.ui.components.SkillTierPickerDialog
+import com.example.ui.screens.LadderScreen
+import com.example.data.ladderWinsOf
 import com.example.ui.screens.AdminConsoleScreen
 import com.example.ui.screens.AnalysisScreen
 import com.example.ui.screens.AuthBottomSheet
@@ -194,7 +196,6 @@ fun LarpChessApp(vm: LarpChessViewModel = viewModel()) {
     val firebaseUser by vm.firebaseUser.collectAsStateWithLifecycle()
     val cloudProfile by vm.cloudProfile.collectAsStateWithLifecycle()
     val localGames by vm.localGames.collectAsStateWithLifecycle()
-    val leaderboard by vm.leaderboard.collectAsStateWithLifecycle()
     val openMatches by vm.openMatches.collectAsStateWithLifecycle()
     val myMatches by vm.myMatches.collectAsStateWithLifecycle()
     val friendRequests by vm.friendRequests.collectAsStateWithLifecycle()
@@ -419,6 +420,8 @@ fun LarpChessApp(vm: LarpChessViewModel = viewModel()) {
                             openMatches = openMatches,
                             myMatches = myMatches,
                             currentUid = firebaseUser?.uid,
+                            elo = myElo,
+                            onOpenLadder = { route = AppRoute.Ladder },
                             onStartAiGame = { botId, tc, white, key ->
                                 route = AppRoute.LocalGame(true, 1, tc, white, key, botId)
                             },
@@ -467,6 +470,16 @@ fun LarpChessApp(vm: LarpChessViewModel = viewModel()) {
                             onShowMessage = { vm.postMessage(it) }
                         )
 
+                        AppRoute.Ladder -> LadderScreen(
+                            isVi = strings.isVi,
+                            elo = myElo,
+                            beaten = prefs.ladderWinsOf(firebaseUser?.uid),
+                            onPlay = { botId ->
+                                route = AppRoute.LocalGame(true, 1, 600, true, "rapid", botId, ladder = true)
+                            },
+                            onBack = { route = AppRoute.PlayHub }
+                        )
+
                         AppRoute.Stats -> StatsScreen(
                             strings = strings,
                             prefs = prefs,
@@ -476,7 +489,10 @@ fun LarpChessApp(vm: LarpChessViewModel = viewModel()) {
                             onAnalyzeGame = { moves, w, b -> route = AppRoute.Analysis(moves, w, b) }
                         )
 
-                        AppRoute.Social -> SocialScreen(
+                        AppRoute.Social -> {
+                            // Collected here so the once-a-minute refresh only runs while this screen is open.
+                            val leaderboard by vm.leaderboard.collectAsStateWithLifecycle()
+                            SocialScreen(
                             strings = strings,
                             isSignedIn = isSignedIn,
                             currentUid = firebaseUser?.uid ?: "",
@@ -488,8 +504,11 @@ fun LarpChessApp(vm: LarpChessViewModel = viewModel()) {
                             onDeclineOrCancelRequest = vm::declineOrCancelFriendRequest,
                             onRemoveFriend = vm::removeFriend,
                             onChallengeOnline = { route = AppRoute.PlayHub },
+                            loadProfile = { uid -> vm.firestoreRepo.getPublicProfile(uid).getOrNull() },
+                            onSaveProfileCard = { caption, avatar -> vm.firestoreRepo.updateProfileCard(caption, avatar).isSuccess },
                             onRequireSignIn = { vm.openAuthSheet() }
                         )
+                        }
 
                         AppRoute.Settings -> SettingsScreen(
                             strings = strings,
@@ -559,7 +578,8 @@ fun LarpChessApp(vm: LarpChessViewModel = viewModel()) {
                             allowCustomSounds = hasPremiumAccess,
                             onSelectCoachId = vm::setSelectedCoachId,
                             onSetCoachEnabled = vm::setCoachEnabled,
-                            onBack = { route = AppRoute.PlayHub },
+                            onBack = { route = if (r.ladder) AppRoute.Ladder else AppRoute.PlayHub },
+                            isLadder = r.ladder,
                             onAnalyzeGame = { moves, w, b -> route = AppRoute.Analysis(moves, w, b) },
                             onGameFinished = { mode, w, b, result, tcLabel, tcKey, outcome, movesSan, finalFen, onEloSettled ->
                                 scope.launch {
@@ -580,6 +600,7 @@ fun LarpChessApp(vm: LarpChessViewModel = viewModel()) {
                                         analysis = analysis,
                                         vsAi = r.vsAi,
                                         botId = r.botId,
+                                        ladder = r.ladder,
                                         onEloSettled = onEloSettled
                                     )
                                 }

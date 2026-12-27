@@ -288,6 +288,25 @@ jobs:
             exit "$BUILD_STATUS"
           fi
 
+      - name: TEMP unit and screenshot tests
+        if: github.ref != 'refs/heads/main'
+        run: |
+          set +e
+          ./gradlew :app:testDebugUnitTest --no-daemon --no-configuration-cache > /tmp/test.log 2>&1
+          status=$?
+          if [ $status -ne 0 ]; then
+            echo "::error title=Tests::$(grep -E -m 30 'FAILED|^e: |Exception|Error:|at com.example' /tmp/test.log | head -c 3000 | tr '\n' ' ')"
+            for f in app/build/test-results/testDebugUnitTest/*.xml; do grep -A6 '<failure' "$f" | head -c 700 | tr '\n' ' ' | sed 's/^/::error title=Failure::/'; echo; done
+          fi
+          exit $status
+
+      - name: TEMP upload screenshots
+        if: always() && github.ref != 'refs/heads/main'
+        uses: actions/upload-artifact@v4
+        with:
+          name: screens
+          path: app/build/screens/*.png
+
       - name: Rename APK output
         run: |
           if [ "${BUILD_TYPE:-debug}" = "release" ]; then

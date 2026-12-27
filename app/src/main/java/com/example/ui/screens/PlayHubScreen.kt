@@ -58,6 +58,15 @@ import com.example.ui.theme.BrilliantTeal
 import com.example.ui.theme.ChampGold
 import com.example.ui.theme.ElectricBlue
 import com.example.ui.theme.JetBrainsMonoFamily
+import androidx.compose.foundation.border
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.RocketLaunch
+import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material.icons.rounded.EmojiEvents
+import com.example.chess.EloRanks
+import com.example.ui.components.MenuRowCard
+import com.example.ui.components.ModeTile
+import com.example.ui.components.RankHeader
 import kotlin.random.Random
 
 @Composable
@@ -69,8 +78,10 @@ fun PlayHubScreen(
     openMatches: List<OnlineMatch>,
     myMatches: List<OnlineMatch>,
     currentUid: String?,
+    elo: Int,
     onStartAiGame: (botId: String, timeControlSec: Int, playerIsWhite: Boolean, tcKey: String) -> Unit,
     onStartPassAndPlay: (timeControlSec: Int, tcKey: String) -> Unit,
+    onOpenLadder: () -> Unit,
     onCreateOnlineMatch: (timeControlSec: Int, onResult: (Result<OnlineMatch>) -> Unit) -> Unit,
     onJoinMatchByCode: (code: String, onResult: (Result<OnlineMatch>) -> Unit) -> Unit,
     onJoinMatchById: (matchId: String, onResult: (Result<OnlineMatch>) -> Unit) -> Unit,
@@ -79,20 +90,45 @@ fun PlayHubScreen(
     onShowMessage: (String) -> Unit
 ) {
     val accent = MaterialTheme.colorScheme.primary
+    val isVi = strings.isVi
     val selectedBot = remember(selectedBotId) { BotCatalog.findBot(selectedBotId) }
     var showBotPicker by remember { mutableStateOf(false) }
-    var selectedTcIdx by remember { mutableIntStateOf(2) }
+    var onlineMode by remember { mutableIntStateOf(1) } // 0=Bullet, 1=Blitz, 2=Normal
+    var minuteIdx by remember { mutableIntStateOf(0) }
+    var botTcIdx by remember { mutableIntStateOf(2) }
     var sideChoice by remember { mutableIntStateOf(0) } // 0=white, 1=black, 2=random
     var roomCodeInput by remember { mutableStateOf("") }
     var busyOnline by remember { mutableStateOf(false) }
 
-    val tcOptions = listOf(
-        Triple(60, "1 min", "bullet"),
-        Triple(180, "3 min", "blitz"),
-        Triple(600, "10 min", "rapid"),
-        Triple(0, strings.unlimited, "rapid")
-    )
-    val selectedTc = tcOptions[selectedTcIdx]
+    val modeMinutes = listOf(listOf(1, 2), listOf(3, 5), listOf(10, 30))
+    val onlineSec = modeMinutes[onlineMode][minuteIdx] * 60
+    val botTimes = listOf(Triple(60, "1 min", "bullet"), Triple(180, "3 min", "blitz"), Triple(600, "10 min", "rapid"), Triple(0, strings.unlimited, "rapid"))
+    val botTc = botTimes[botTcIdx]
+
+    val openResult: (Result<OnlineMatch>) -> Unit = { res ->
+        busyOnline = false
+        res.onSuccess { onOpenExistingMatch(it.docId) }
+            .onFailure { onShowMessage(it.localizedMessage ?: if (isVi) "Không vào được trận" else "Could not start the match") }
+    }
+
+    fun quickMatch() {
+        busyOnline = true
+        val mine = myMatches.firstOrNull { it.status == "WAITING" && it.hostUid == currentUid && it.timeControlSec == onlineSec.toLong() }
+        if (mine != null) {
+            openResult(Result.success(mine))
+            return
+        }
+        // Rooms older than 15 minutes are most likely abandoned.
+        val freshAfter = System.currentTimeMillis() / 1000L - 900L
+        val other = openMatches.firstOrNull {
+            it.hostUid != currentUid && it.openLobby && it.timeControlSec == onlineSec.toLong() &&
+                (it.createdAt?.seconds ?: 0L) >= freshAfter
+        }
+        if (other == null) onCreateOnlineMatch(onlineSec, openResult)
+        else onJoinMatchById(other.docId) { res ->
+            if (res.isSuccess) openResult(res) else onCreateOnlineMatch(onlineSec, openResult)
+        }
+    }
 
     LazyColumn(
         modifier = Modifier
@@ -102,14 +138,104 @@ fun PlayHubScreen(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
-            Text(
-                text = strings.playHubTitle,
-                style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.ExtraBold),
-                color = MaterialTheme.colorScheme.onBackground
-            )
+            RankHeader(title = strings.playHubTitle, subtitle = if (isVi) "Chọn chế độ và vào trận" else "Pick a mode and play", elo = elo)
         }
 
-        // Play vs AI Card
+        item {
+            SectionTitle(if (isVi) "Ghép trận online" else "Online matchmaking")
+        }
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    val modes = listOf(
+                        Triple("Bullet", "1–2 min", Icons.Rounded.RocketLaunch to listOf(Color(0xFFF97316), Color(0xFF9A3412))),
+                        Triple("Blitz", "3–5 min", Icons.Rounded.Bolt to listOf(Color(0xFFEAB308), Color(0xFF854D0E))),
+                        Triple("Normal", "10–30 min", Icons.Rounded.Timer to listOf(Color(0xFF2E90FA), Color(0xFF1E3A8A)))
+                    )
+                    modes.forEachIndexed { idx, (title, sub, style) ->
+                        val selected = onlineMode == idx
+                        ModeTile(
+                            title = title,
+                            subtitle = sub,
+                            icon = style.first,
+                            colors = if (selected) style.second else style.second.map { it.copy(alpha = 0.4f) },
+                            modifier = Modifier.weight(1f).border(
+                                if (selected) 2.dp else 0.dp,
+                                if (selected) Color.White else Color.Transparent,
+                                RoundedCornerShape(18.dp)
+                            ).testTag("online_mode_$idx")
+                        ) {
+                            onlineMode = idx
+                            minuteIdx = 0
+                        }
+                    }
+                }
+                if (!isSignedIn) {
+                    Button(
+                        onClick = onRequireSignIn,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = ElectricBlue),
+                        modifier = Modifier.fillMaxWidth().height(52.dp)
+                    ) {
+                        Text(strings.signInWithGoogle, fontWeight = FontWeight.Bold)
+                    }
+                } else {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        modeMinutes[onlineMode].forEachIndexed { idx, minutes ->
+                            FilterChip(
+                                selected = minuteIdx == idx,
+                                onClick = { minuteIdx = idx },
+                                label = { Text("$minutes min") },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                    Button(
+                        onClick = { quickMatch() },
+                        enabled = !busyOnline,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = accent),
+                        modifier = Modifier.fillMaxWidth().height(54.dp).testTag("create_online_button")
+                    ) {
+                        if (busyOnline) CircularProgressIndicator(Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
+                        else Text(if (isVi) "Tìm trận" else "Find match", fontWeight = FontWeight.ExtraBold, fontSize = 17.sp)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(
+                            value = roomCodeInput,
+                            onValueChange = { roomCodeInput = it.uppercase().take(6) },
+                            label = { Text(strings.enterRoomCode) },
+                            singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedButton(
+                            onClick = {
+                                busyOnline = true
+                                onJoinMatchByCode(roomCodeInput, openResult)
+                            },
+                            enabled = roomCodeInput.length == 6 && !busyOnline,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.height(52.dp)
+                        ) {
+                            Text(strings.join, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        }
+
+        item { SectionTitle(if (isVi) "Chơi offline" else "Offline") }
+        item {
+            MenuRowCard(
+                title = "Ladder",
+                subtitle = if (isVi) "Thắng 5 bot để leo rank" else "Beat 5 bots to climb a rank",
+                icon = Icons.Rounded.EmojiEvents,
+                tint = ChampGold,
+                modifier = Modifier.testTag("open_ladder_button"),
+                onClick = onOpenLadder
+            )
+        }
         item {
             Surface(
                 shape = RoundedCornerShape(20.dp),
@@ -117,108 +243,45 @@ fun PlayHubScreen(
                 border = BorderStroke(1.dp, accent.copy(alpha = 0.4f)),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            modifier = Modifier.size(44.dp).background(accent.copy(alpha = 0.18f), RoundedCornerShape(12.dp)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(Icons.Rounded.SmartToy, contentDescription = null, tint = accent)
-                        }
-                        Spacer(Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = if (strings.isVi) "Bot Xếp hạng (Ladder)" else "Ladder Bots (Ranked)",
-                                style = MaterialTheme.typography.titleLarge,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = if (strings.isVi) "Dùng chung Elo & Hạng với đấu Online" else "Same Elo & Rank titles as Online matches",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = accent
-                            )
-                        }
-                    }
-
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        if (strings.isVi) "Đối thủ Xếp hạng (${BotCatalog.bots.size})" else "Ranked Opponent (${BotCatalog.bots.size})",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        if (isVi) "Luyện với Bot (không tính Elo)" else "Practice vs Bot (unrated)",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onSurface
                     )
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                        border = BorderStroke(1.dp, selectedBot.rankBadge().color.copy(alpha = 0.55f)),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { showBotPicker = true }
-                            .testTag("choose_bot_button")
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth().clickable { showBotPicker = true }.testTag("choose_bot_button")
                     ) {
-                        Row(
-                            modifier = Modifier.padding(12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            AvatarImage(
-                                resId = selectedBot.avatarRes,
-                                contentDescription = selectedBot.displayName,
-                                size = 56.dp,
-                                borderColor = if (selectedBot.category == BotCategory.COACH) ChampGold else selectedBot.rankBadge().color,
-                                borderWidth = 2.dp,
-                                shape = if (selectedBot.category == BotCategory.ENGINE) RoundedCornerShape(14.dp) else androidx.compose.foundation.shape.CircleShape
+                        AvatarImage(resId = selectedBot.avatarRes, contentDescription = selectedBot.displayName, size = 64.dp)
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(selectedBot.displayName, fontWeight = FontWeight.ExtraBold, fontSize = 17.sp, color = MaterialTheme.colorScheme.onSurface)
+                            Text(
+                                "${EloRanks.forElo(selectedBot.elo).label} • ${selectedBot.elo} Elo",
+                                fontSize = 12.sp,
+                                color = accent,
+                                fontWeight = FontWeight.Bold
                             )
-                            Spacer(Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Text(
-                                        text = selectedBot.displayName,
-                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1
-                                    )
-                                }
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    RankTitleChip(badge = selectedBot.rankBadge())
-                                    Surface(shape = RoundedCornerShape(6.dp), color = selectedBot.rankBadge().color.copy(alpha = 0.18f)) {
-                                        Text(
-                                            text = "${selectedBot.elo} Elo",
-                                            fontFamily = JetBrainsMonoFamily,
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = selectedBot.rankBadge().color,
-                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
-                                        )
-                                    }
-                                }
-                                Text(
-                                    text = "${if (strings.isVi) selectedBot.style.labelVi else selectedBot.style.labelEn} • ${if (strings.isVi) selectedBot.bioVi else selectedBot.bioEn}",
-                                    fontSize = 12.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1
-                                )
-                            }
-                            OutlinedButton(
-                                onClick = { showBotPicker = true },
-                                shape = RoundedCornerShape(10.dp),
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
-                            ) {
-                                Text(if (strings.isVi) "Đổi" else "Change", fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                            }
+                            Text(
+                                if (isVi) selectedBot.bioVi else selectedBot.bioEn,
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1
+                            )
                         }
+                        Text(if (isVi) "Đổi ›" else "Change ›", color = accent, fontWeight = FontWeight.Bold)
                     }
-
-                    Text(strings.timeControl, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                        tcOptions.forEachIndexed { idx, opt ->
+                        botTimes.forEachIndexed { idx, opt ->
                             FilterChip(
-                                selected = selectedTcIdx == idx,
-                                onClick = { selectedTcIdx = idx },
+                                selected = botTcIdx == idx,
+                                onClick = { botTcIdx = idx },
                                 label = { Text(opt.second, fontSize = 11.sp, maxLines = 1) },
                                 modifier = Modifier.weight(1f)
                             )
                         }
                     }
-
-                    Text(strings.playAs, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                         listOf(strings.white, strings.black, strings.random).forEachIndexed { idx, label ->
                             FilterChip(
@@ -229,7 +292,6 @@ fun PlayHubScreen(
                             )
                         }
                     }
-
                     Button(
                         onClick = {
                             val isWhite = when (sideChoice) {
@@ -237,10 +299,9 @@ fun PlayHubScreen(
                                 1 -> false
                                 else -> Random.nextBoolean()
                             }
-                            onStartAiGame(selectedBot.id, selectedTc.first, isWhite, selectedTc.third)
+                            onStartAiGame(selectedBot.id, botTc.first, isWhite, botTc.third)
                         },
                         shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = accent),
                         modifier = Modifier.fillMaxWidth().height(50.dp).testTag("start_ai_button")
                     ) {
                         Icon(Icons.Rounded.PlayArrow, contentDescription = null)
@@ -250,134 +311,15 @@ fun PlayHubScreen(
                 }
             }
         }
-
-        // Pass & Play Card
         item {
-            Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier
-                        .clickable { onStartPassAndPlay(selectedTc.first, selectedTc.third) }
-                        .padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier.size(44.dp).background(BrilliantTeal.copy(alpha = 0.16f), RoundedCornerShape(12.dp)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(Icons.Rounded.Group, contentDescription = null, tint = BrilliantTeal)
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(strings.passAndPlay, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
-                        Text(strings.passAndPlaySub, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Button(
-                        onClick = { onStartPassAndPlay(selectedTc.first, selectedTc.third) },
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = BrilliantTeal, contentColor = Color(0xFF041C19)),
-                        modifier = Modifier.testTag("start_local_pvp_button")
-                    ) {
-                        Text(strings.play, fontWeight = FontWeight.Bold)
-                    }
-                }
-            }
-        }
-
-        // Online Play Section
-        item {
-            Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, ElectricBlue.copy(alpha = 0.45f)),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            modifier = Modifier.size(44.dp).background(ElectricBlue.copy(alpha = 0.16f), RoundedCornerShape(12.dp)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(Icons.Rounded.Public, contentDescription = null, tint = ElectricBlue)
-                        }
-                        Spacer(Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(strings.playOnline, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
-                            Text(strings.playOnlineSub, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-
-                    if (!isSignedIn) {
-                        Text(
-                            text = strings.signInRequired,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Button(
-                            onClick = onRequireSignIn,
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = ElectricBlue),
-                            modifier = Modifier.fillMaxWidth().height(48.dp)
-                        ) {
-                            Text(strings.signInWithGoogle, fontWeight = FontWeight.Bold)
-                        }
-                    } else {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Button(
-                                onClick = {
-                                    busyOnline = true
-                                    val tc = if (selectedTc.first > 0) selectedTc.first else 600
-                                    onCreateOnlineMatch(tc) { res ->
-                                        busyOnline = false
-                                        res.onSuccess { onOpenExistingMatch(it.docId) }
-                                            .onFailure { onShowMessage(it.localizedMessage ?: "Failed to create room") }
-                                    }
-                                },
-                                enabled = !busyOnline,
-                                shape = RoundedCornerShape(12.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = ElectricBlue),
-                                modifier = Modifier.weight(1f).height(48.dp).testTag("create_online_button")
-                            ) {
-                                if (busyOnline) CircularProgressIndicator(Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
-                                else {
-                                    Icon(Icons.Rounded.Add, contentDescription = null)
-                                    Spacer(Modifier.width(4.dp))
-                                    Text(strings.createMatch, fontWeight = FontWeight.Bold)
-                                }
-                            }
-                        }
-
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            OutlinedTextField(
-                                value = roomCodeInput,
-                                onValueChange = { roomCodeInput = it.uppercase().take(6) },
-                                label = { Text(strings.enterRoomCode) },
-                                singleLine = true,
-                                modifier = Modifier.weight(1f)
-                            )
-                            OutlinedButton(
-                                onClick = {
-                                    busyOnline = true
-                                    onJoinMatchByCode(roomCodeInput) { res ->
-                                        busyOnline = false
-                                        res.onSuccess { onOpenExistingMatch(it.docId) }
-                                            .onFailure { onShowMessage(it.localizedMessage ?: "Room not found") }
-                                    }
-                                },
-                                enabled = roomCodeInput.length == 6 && !busyOnline,
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.height(52.dp)
-                            ) {
-                                Text(strings.join, fontWeight = FontWeight.Bold)
-                            }
-                        }
-                    }
-                }
-            }
+            MenuRowCard(
+                title = strings.passAndPlay,
+                subtitle = strings.passAndPlaySub,
+                icon = Icons.Rounded.Group,
+                tint = BrilliantTeal,
+                modifier = Modifier.testTag("start_local_pvp_button"),
+                onClick = { onStartPassAndPlay(botTc.first, botTc.third) }
+            )
         }
 
         // My Active Online Matches
@@ -478,13 +420,15 @@ fun PlayHubScreen(
     }
 
     if (showBotPicker) {
-        BotOrAvatarPickerSheet(
-            title = if (strings.isVi) "Chọn Bot Xếp hạng & Huấn luyện viên" else "Choose Ladder Bot or Coach",
-            isVi = strings.isVi,
-            isAvatarMode = false,
-            selectedId = selectedBot.id,
-            onSelect = { onSelectBotId(it.id) },
-            onDismiss = { showBotPicker = false }
-        )
+        BotPickerDialog(selectedBot.id, isVi, onSelectBotId) { showBotPicker = false }
     }
+}
+
+@Composable
+private fun SectionTitle(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+        color = MaterialTheme.colorScheme.onBackground
+    )
 }

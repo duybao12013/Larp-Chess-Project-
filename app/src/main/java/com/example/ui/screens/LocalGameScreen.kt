@@ -104,6 +104,7 @@ fun LocalGameScreen(
     onSetCoachEnabled: (Boolean) -> Unit = {},
     onBack: () -> Unit,
     onAnalyzeGame: (movesSan: List<String>, whiteName: String, blackName: String) -> Unit,
+    isLadder: Boolean = false,
     onGameFinished: (
         mode: String,
         whiteName: String,
@@ -198,7 +199,7 @@ fun LocalGameScreen(
         }
         coachLine = BotCatalog.coachLineFor(coach, coachMood, strings.isVi)
         onGameFinished(
-            if (vsAi) "Ladder (${bot.displayName})" else "PASS_AND_PLAY",
+            if (!vsAi) "PASS_AND_PLAY" else if (isLadder) "Ladder (${bot.displayName})" else "Practice (${bot.displayName})",
             whiteLabel,
             blackLabel,
             resultStr,
@@ -788,7 +789,8 @@ fun PlayerStrip(
     advantage: Int,
     avatarRes: Int? = null,
     roundedAvatar: Boolean = false,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    pictureB64: String = ""
 ) {
     val accent = MaterialTheme.colorScheme.primary
     Surface(
@@ -801,7 +803,10 @@ fun PlayerStrip(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (avatarRes != null) {
+            if (pictureB64.isNotBlank()) {
+                com.example.ui.components.ProfileAvatar(name, pictureB64, size = 38.dp)
+                Spacer(Modifier.width(10.dp))
+            } else if (avatarRes != null) {
                 AvatarImage(
                     resId = avatarRes,
                     contentDescription = name,

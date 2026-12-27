@@ -76,6 +76,8 @@ data class AppPreferences(
     val notificationsEnabled: Boolean = true,
     val guestUsername: String = "Guest",
     val guestRapid: Int = 1200,
+    /** Entries are "<owner>:<botId>", owner being the account uid or "guest". */
+    val ladderBeaten: Set<String> = emptySet(),
     val guestBlitz: Int = 1000,
     val guestBullet: Int = 900,
     val guestPuzzleRating: Int = 850,
@@ -166,6 +168,7 @@ class PreferencesRepository(private val context: Context) {
         val GUEST_PUZZLE = intPreferencesKey("guest_puzzle")
         val GUEST_STREAK = intPreferencesKey("guest_streak")
         val SOLVED_PUZZLES = stringSetPreferencesKey("solved_puzzles")
+        val LADDER_BEATEN = stringSetPreferencesKey("ladder_beaten")
         val COMPLETED_LESSONS = stringSetPreferencesKey("completed_lessons")
         val GAMES_PLAYED = intPreferencesKey("games_played")
         val WINS = intPreferencesKey("wins")
@@ -233,6 +236,7 @@ class PreferencesRepository(private val context: Context) {
             notificationsEnabled = p[Keys.NOTIFICATIONS] ?: true,
             guestUsername = p[Keys.GUEST_NAME] ?: "Guest",
             guestRapid = p[Keys.GUEST_RAPID] ?: 700,
+            ladderBeaten = p[Keys.LADDER_BEATEN] ?: emptySet(),
             guestBlitz = p[Keys.GUEST_BLITZ] ?: 700,
             guestBullet = p[Keys.GUEST_BULLET] ?: 700,
             guestPuzzleRating = p[Keys.GUEST_PUZZLE] ?: 850,
@@ -428,6 +432,10 @@ class PreferencesRepository(private val context: Context) {
         }
     }
 
+    suspend fun recordLadderWin(owner: String, botId: String) = context.dataStore.edit { p ->
+        p[Keys.LADDER_BEATEN] = (p[Keys.LADDER_BEATEN] ?: emptySet()) + "$owner:$botId"
+    }
+
     suspend fun recordRankedBotOutcome(
         newElo: Int,
         delta: Int,
@@ -454,4 +462,9 @@ class PreferencesRepository(private val context: Context) {
             }
         }
     }
+}
+
+fun AppPreferences.ladderWinsOf(uid: String?): Set<String> {
+    val prefix = "${uid ?: "guest"}:"
+    return ladderBeaten.filter { it.startsWith(prefix) }.map { it.removePrefix(prefix) }.toSet()
 }
