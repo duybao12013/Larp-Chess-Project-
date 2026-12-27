@@ -288,25 +288,6 @@ jobs:
             exit "$BUILD_STATUS"
           fi
 
-      - name: TEMP unit and screenshot tests
-        if: github.ref != 'refs/heads/main'
-        run: |
-          set +e
-          ./gradlew :app:testDebugUnitTest --no-daemon --no-configuration-cache > /tmp/test.log 2>&1
-          status=$?
-          if [ $status -ne 0 ]; then
-            echo "::error title=Tests::$(grep -E -m 30 'FAILED|^e: |Exception|Error:|at com.example' /tmp/test.log | head -c 3000 | tr '\n' ' ')"
-            for f in app/build/test-results/testDebugUnitTest/*.xml; do grep -A6 '<failure' "$f" | head -c 700 | tr '\n' ' ' | sed 's/^/::error title=Failure::/'; echo; done
-          fi
-          exit $status
-
-      - name: TEMP upload screenshots
-        if: always() && github.ref != 'refs/heads/main'
-        uses: actions/upload-artifact@v4
-        with:
-          name: screens
-          path: app/build/screens/*.png
-
       - name: Rename APK output
         run: |
           if [ "${BUILD_TYPE:-debug}" = "release" ]; then
@@ -325,7 +306,7 @@ jobs:
           elif [ -n "$VERSION" ]; then
             VERSION="v${VERSION}"
           else
-            VERSION="v1.6"
+            VERSION="v1.7"
           fi
           SAFE_VERSION="$(echo "$VERSION" | tr '/ ' '--')"
           OUT_FILE="LarpChess-${SAFE_VERSION}.apk"
@@ -346,14 +327,26 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.RELEASE_TAG }}
-          name: "LarpChess ${{ env.RELEASE_TAG }} — Graphics fix"
+          name: "LarpChess ${{ env.RELEASE_TAG }} — Ranks and Ladder Update"
           body: |
-            ## Graphics fix
+            ## 🚀 LarpChess v1.7 — Ranks & Ladder Update
 
-            - New image piece sets for Witty Aliens, Levy Rozman, Hikaru and Magnus style packs
-            - Rebuilt home menu artwork and layout for Levy Rozman, Bobby Fischer, Magnus and Hikaru
-            - Entrance, press and shimmer effects on themed menus
-            - Tap sounds for menu buttons and style packs
+            ### ✨ What's New in v1.7
+            - **30 Elo Ranks (100 – 3000)**: new rank icons, and match names like `GM Larp (2740)`.
+            - **Online Matchmaking**: Bullet (1–2 min), Blitz (3–5 min) and Normal (10–30 min) with working chess clocks and timeout wins.
+            - **Ladder Mode**: beat 5 bots to reach that rank. Beat a bot 1000 Elo above you for +200 (once per bot).
+            - **Practice Bots**: new opponent picker. Practice games no longer change your Elo.
+            - **New Menus**: redesigned Play and Friends screens, and a Ranking tab with rank icons that refreshes every minute.
+            - **Profiles**: open your opponent's profile during a match, and set your own caption and avatar.
+            - **Analysis**: deeper capture checking, evaluated in parallel.
+            - **Admin Panel**: set the Elo of any registered player.
+
+            ### 🔒 Changes
+            - Creator style packs now require Pro (an active Free Trial also unlocks them).
+
+            ### ℹ️ Notes
+            - Online clocks need both players on v1.7.
+            - Caption and avatar need the updated Firestore rules to be published.
           files: ${{ env.APK_FILE }}
           generate_release_notes: true
           make_latest: true
