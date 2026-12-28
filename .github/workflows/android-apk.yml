@@ -272,7 +272,7 @@ jobs:
           BUILD_STATUS=${PIPESTATUS[0]}
           set -e
           if [ "$BUILD_STATUS" -ne 0 ]; then
-            ERR_SUMMARY="$(grep -E -m 20 '^(e: |Caused by:|Execution failed|ERROR)|error:' /tmp/gradle-build.log | head -c 3000 | tr '\n' ' ' || true)"
+            ERR_SUMMARY="$(grep -E -m 6 '^(FAILURE:|> |e: |Caused by:|Execution failed)' /tmp/gradle-build.log | head -c 900 | tr '\n' ' ' || true)"
             if [ -n "$ERR_SUMMARY" ]; then
               echo "::error title=Gradle Build Failed::${ERR_SUMMARY}"
             else
@@ -287,15 +287,6 @@ jobs:
             } >> "$GITHUB_STEP_SUMMARY"
             exit "$BUILD_STATUS"
           fi
-
-      - name: TEMP unit tests
-        if: github.ref != 'refs/heads/main'
-        run: |
-          ./gradlew :app:testDebugUnitTest --no-daemon --no-configuration-cache > /tmp/test.log 2>&1 || {
-            msg=$(grep -E -m 20 '^(e: |Caused by:|Execution failed)|FAILED|Exception|Error:' /tmp/test.log | head -c 3000 | sed ':a;N;$!ba;s/\n/%0A/g')
-            echo "::error::$msg"
-            exit 1
-          }
 
       - name: Rename APK output
         run: |
@@ -315,7 +306,7 @@ jobs:
           elif [ -n "$VERSION" ]; then
             VERSION="v${VERSION}"
           else
-            VERSION="v1.7.5"
+            VERSION="v1.8"
           fi
           SAFE_VERSION="$(echo "$VERSION" | tr '/ ' '--')"
           OUT_FILE="LarpChess-${SAFE_VERSION}.apk"
@@ -336,18 +327,25 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.RELEASE_TAG }}
-          name: "LarpChess ${{ env.RELEASE_TAG }} — Bot Coach Mini Update"
+          name: "LarpChess ${{ env.RELEASE_TAG }} — Season 1"
           body: |
-            ## ♟️💜 LarpChess v1.7.5 — Bot Coach & Ladder Mini Update
+            ## ♟️👑 LarpChess v1.8 — Season 1
 
-            ### ✨ What's New in v1.7.5
-            - **New Ladder Bot menu**: dark violet design with winged rank emblems, your player card, leaderboard place, shortcuts and a Play Ladder button. English and Vietnamese.
-            - **Bot Coach + 20 Coaches Pack**: pick a Ladder coach from the list or type `/coach <name>`.
-            - **Coach lines**: welcome, in-game and after-game lines in English and Vietnamese.
-            - **Rank Up animation**: light beam, rings, particles and your new emblem whenever you reach a higher rank.
+            ### ✨ What's New in v1.8
+            - **Season 1 main menu**: profile card, rank emblem, level bar, wins / games / win streak, coins and diamonds, new tiles and menu effects. English and Vietnamese.
+            - **Shop**: style packs, avatars and effects bought with coins and diamonds earned by playing. Season 1 discounts until 19 Feb 2027.
+            - **Avatars**: a new "Choose Your Avatar" screen with 22 avatars.
+            - **Lê Quang Liêm Pack**: exclusive avatar, red star chess board, in-game stickers and a victory flag effect.
+            - **Economy & levels**: coins from Ladder and online wins, win-streak bonus, daily gift, XP levels, diamonds for new levels, new ranks and first Ladder wins.
+            - **Ladder**: winning now pays 50 to 200 coins depending on the bot, plus streak bonus.
+
+            ### ⚠️ Changed
+            - **No more free Premium**: the Free Trial and Premium codes are removed. Packs, pro themes and custom sounds are now bought in the Shop.
+            - Admin Console keeps the player Elo editor.
 
             ### ℹ️ Notes
-            - Coaches are in-game characters, not affiliated with or endorsed by any real player.
+            - No real-money purchases. The wallet and purchases are saved on the device and are lost if the app is uninstalled.
+            - Fan-made packs and avatars, not affiliated with or endorsed by any real player or creator.
           files: ${{ env.APK_FILE }}
           generate_release_notes: true
           make_latest: true
