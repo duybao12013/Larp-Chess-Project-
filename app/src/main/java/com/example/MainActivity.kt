@@ -1,6 +1,8 @@
 package com.example
 
 import android.os.Bundle
+import com.example.ui.components.RankUpOverlay
+import androidx.compose.runtime.produceState
 import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -213,6 +215,8 @@ fun LarpChessApp(vm: LarpChessViewModel = viewModel()) {
     val scope = rememberCoroutineScope()
 
     var route by remember { mutableStateOf<AppRoute>(AppRoute.Home) }
+    var socialTab by remember { mutableStateOf(0) }
+    val rankUpElo by vm.rankUpElo.collectAsStateWithLifecycle()
 
     DisposableEffect(Unit) {
         val listener = FirebaseAuth.AuthStateListener { auth ->
@@ -470,15 +474,33 @@ fun LarpChessApp(vm: LarpChessViewModel = viewModel()) {
                             onShowMessage = { vm.postMessage(it) }
                         )
 
-                        AppRoute.Ladder -> LadderScreen(
-                            isVi = strings.isVi,
-                            elo = myElo,
-                            beaten = prefs.ladderWinsOf(firebaseUser?.uid),
-                            onPlay = { botId ->
-                                route = AppRoute.LocalGame(true, 1, 600, true, "rapid", botId, ladder = true)
-                            },
-                            onBack = { route = AppRoute.PlayHub }
-                        )
+                        AppRoute.Ladder -> {
+                            val uid = firebaseUser?.uid
+                            // One read on entry: enough for the player's picture and leaderboard place.
+                            val board by produceState(emptyList<com.example.data.PublicProfile>(), uid) {
+                                if (uid != null) value = vm.firestoreRepo.fetchLeaderboard().getOrDefault(emptyList())
+                            }
+                            val place = board.indexOfFirst { it.userId == uid }
+                            LadderScreen(
+                                isVi = strings.isVi,
+                                elo = myElo,
+                                beaten = prefs.ladderWinsOf(uid),
+                                playerName = vm.activeDisplayName(),
+                                avatarB64 = board.getOrNull(place)?.avatarB64.orEmpty(),
+                                leaderboardPlace = if (place >= 0) "#${place + 1}" else "—",
+                                coachId = prefs.ladderCoachId,
+                                onSelectCoach = vm::setLadderCoach,
+                                onPlay = { botId ->
+                                    route = AppRoute.LocalGame(true, 1, 600, true, "rapid", botId, ladder = true)
+                                },
+                                onOpenLeaderboard = {
+                                    socialTab = 2
+                                    route = AppRoute.Social
+                                },
+                                onOpenProgress = { route = AppRoute.Stats },
+                                onBack = { route = AppRoute.PlayHub }
+                            )
+                        }
 
                         AppRoute.Stats -> StatsScreen(
                             strings = strings,
@@ -492,7 +514,9 @@ fun LarpChessApp(vm: LarpChessViewModel = viewModel()) {
                         AppRoute.Social -> {
                             // Collected here so the once-a-minute refresh only runs while this screen is open.
                             val leaderboard by vm.leaderboard.collectAsStateWithLifecycle()
+                            LaunchedEffect(Unit) { socialTab = 0 }
                             SocialScreen(
+                                initialTab = socialTab,
                             strings = strings,
                             isSignedIn = isSignedIn,
                             currentUid = firebaseUser?.uid ?: "",
@@ -576,7 +600,7 @@ fun LarpChessApp(vm: LarpChessViewModel = viewModel()) {
                             feedback = vm.feedback,
                             activeStylePack = effectivePack,
                             allowCustomSounds = hasPremiumAccess,
-                            onSelectCoachId = vm::setSelectedCoachId,
+                            onSelectCoachId = if (r.ladder) vm::setLadderCoach else vm::setSelectedCoachId,
                             onSetCoachEnabled = vm::setCoachEnabled,
                             onBack = { route = if (r.ladder) AppRoute.Ladder else AppRoute.PlayHub },
                             isLadder = r.ladder,
@@ -711,6 +735,11 @@ fun LarpChessApp(vm: LarpChessViewModel = viewModel()) {
                     }
                     }
                 }
+            }
+
+            rankUpElo?.let { elo ->
+                LaunchedEffect(elo) { vm.feedback.playEffect(com.example.ui.SfxType.BRILLIANT, prefs.soundEnabled, prefs.vibrationEnabled) }
+                RankUpOverlay(elo, strings.isVi, vm::dismissRankUp)
             }
 
             if (showAuthSheet) {

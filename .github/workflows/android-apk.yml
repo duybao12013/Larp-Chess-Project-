@@ -288,6 +288,17 @@ jobs:
             exit "$BUILD_STATUS"
           fi
 
+      - name: TEMP unit tests
+        if: github.ref != 'refs/heads/main'
+        run: |
+          set +e
+          ./gradlew :app:testDebugUnitTest --no-daemon --no-configuration-cache > /tmp/test.log 2>&1
+          status=$?
+          if [ $status -ne 0 ]; then
+            echo "::error title=Tests::$(grep -E -m 30 'FAILED|^e: |Exception|Error:|at com.example' /tmp/test.log | head -c 3000 | tr '\n' ' ')"
+          fi
+          exit $status
+
       - name: Rename APK output
         run: |
           if [ "${BUILD_TYPE:-debug}" = "release" ]; then
@@ -306,7 +317,7 @@ jobs:
           elif [ -n "$VERSION" ]; then
             VERSION="v${VERSION}"
           else
-            VERSION="v1.7"
+            VERSION="v1.7.5"
           fi
           SAFE_VERSION="$(echo "$VERSION" | tr '/ ' '--')"
           OUT_FILE="LarpChess-${SAFE_VERSION}.apk"
@@ -327,26 +338,18 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.RELEASE_TAG }}
-          name: "LarpChess ${{ env.RELEASE_TAG }} — Ranks and Ladder Update"
+          name: "LarpChess ${{ env.RELEASE_TAG }} — Bot Coach Mini Update"
           body: |
-            ## 🚀 LarpChess v1.7 — Ranks & Ladder Update
+            ## ♟️💜 LarpChess v1.7.5 — Bot Coach & Ladder Mini Update
 
-            ### ✨ What's New in v1.7
-            - **30 Elo Ranks (100 – 3000)**: new rank icons, and match names like `GM Larp (2740)`.
-            - **Online Matchmaking**: Bullet (1–2 min), Blitz (3–5 min) and Normal (10–30 min) with working chess clocks and timeout wins.
-            - **Ladder Mode**: beat 5 bots to reach that rank. Beat a bot 1000 Elo above you for +200 (once per bot).
-            - **Practice Bots**: new opponent picker. Practice games no longer change your Elo.
-            - **New Menus**: redesigned Play and Friends screens, and a Ranking tab with rank icons that refreshes every minute.
-            - **Profiles**: open your opponent's profile during a match, and set your own caption and avatar.
-            - **Analysis**: deeper capture checking, evaluated in parallel.
-            - **Admin Panel**: set the Elo of any registered player.
-
-            ### 🔒 Changes
-            - Creator style packs now require Pro (an active Free Trial also unlocks them).
+            ### ✨ What's New in v1.7.5
+            - **New Ladder Bot menu**: dark violet design with winged rank emblems, your player card, leaderboard place, shortcuts and a Play Ladder button. English and Vietnamese.
+            - **Bot Coach + 20 Coaches Pack**: pick a Ladder coach from the list or type `/coach <name>`.
+            - **Coach lines**: welcome, in-game and after-game lines in English and Vietnamese.
+            - **Rank Up animation**: light beam, rings, particles and your new emblem whenever you reach a higher rank.
 
             ### ℹ️ Notes
-            - Online clocks need both players on v1.7.
-            - Caption and avatar need the updated Firestore rules to be published.
+            - Coaches are in-game characters, not affiliated with or endorsed by any real player.
           files: ${{ env.APK_FILE }}
           generate_release_notes: true
           make_latest: true

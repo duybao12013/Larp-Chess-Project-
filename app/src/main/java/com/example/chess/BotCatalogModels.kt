@@ -150,6 +150,7 @@ object BotCatalog {
         isVi: Boolean,
         bestSan: String? = null
     ): String {
+        if (coach.id.startsWith("pack_")) return CoachPack.line(mood, isVi)
         when (coach.id) {
             "witty_alien" -> return when (mood) {
                 CoachMood.VICTORY -> if (isVi) "ET là người ngoài hành tinh!! Chiến thắng quá đỉnh!!" else "ET is an alien!! Out-of-this-world victory!!"

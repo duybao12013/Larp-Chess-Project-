@@ -87,11 +87,12 @@ fun SocialScreen(
     onChallengeOnline: () -> Unit = {},
     loadProfile: suspend (String) -> PublicProfile? = { null },
     onSaveProfileCard: suspend (caption: String, avatarB64: String) -> Boolean = { _, _ -> false },
+    initialTab: Int = 0,
     onRequireSignIn: () -> Unit
 ) {
     val isVi = strings.isVi
     val accent = MaterialTheme.colorScheme.primary
-    var tab by remember { mutableIntStateOf(0) } // 0=Friends, 1=Requests, 2=Ranking
+    var tab by remember { mutableIntStateOf(initialTab) } // 0=Friends, 1=Requests, 2=Ranking
     var query by remember { mutableStateOf("") }
     var viewing by remember { mutableStateOf<PublicProfile?>(null) }
     var editing by remember { mutableStateOf(false) }

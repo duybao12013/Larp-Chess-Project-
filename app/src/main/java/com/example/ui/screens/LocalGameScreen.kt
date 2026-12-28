@@ -61,6 +61,7 @@ import com.example.chess.ChessAiAndAnalyzer
 import com.example.chess.ChessEngine
 import com.example.chess.ChessMove
 import com.example.chess.CoachMood
+import com.example.chess.CoachPack
 import com.example.chess.GameStatus
 import com.example.chess.MoveClassification
 import com.example.chess.OnlineEloOutcome
@@ -121,7 +122,9 @@ fun LocalGameScreen(
     BackHandler(onBack = onBack)
 
     val bot = remember(botId) { BotCatalog.findBot(botId) }
-    val coach = remember(prefs.selectedCoachId) { BotCatalog.findCoach(prefs.selectedCoachId) }
+    val coach = remember(prefs.selectedCoachId, prefs.ladderCoachId, isLadder) {
+        if (isLadder) CoachPack.find(prefs.ladderCoachId) else BotCatalog.findCoach(prefs.selectedCoachId)
+    }
     val userAvatarRes = remember(prefs.selectedAvatarId) { BotCatalog.findAvatarRes(prefs.selectedAvatarId) }
     val userColor = if (playerIsWhite) PieceColor.WHITE else PieceColor.BLACK
     val botDisplayLabel = "${bot.displayName} (${bot.elo})"
@@ -197,7 +200,8 @@ fun LocalGameScreen(
             -1 -> CoachMood.DEFEAT
             else -> CoachMood.ENCOURAGING
         }
-        coachLine = BotCatalog.coachLineFor(coach, coachMood, strings.isVi)
+        // A ladder draw gets the "come back stronger" lines rather than a comment on a move.
+        coachLine = BotCatalog.coachLineFor(coach, if (isLadder && outcome == 0) CoachMood.DEFEAT else coachMood, strings.isVi)
         onGameFinished(
             if (!vsAi) "PASS_AND_PLAY" else if (isLadder) "Ladder (${bot.displayName})" else "Practice (${bot.displayName})",
             whiteLabel,
@@ -242,7 +246,7 @@ fun LocalGameScreen(
             useLevyMove = useLevyMove
         )
         if (!nextStatus.isGameOver && !isOpponentMove && prefs.coachEnabled) {
-            when (activeStylePack) {
+            when (if (isLadder) LarpStylePack.NONE else activeStylePack) {
                 LarpStylePack.WITTY_ALIEN -> {
                     coachMood = CoachMood.BRILLIANT
                     coachLine = BotCatalog.coachLineFor(coach, CoachMood.BRILLIANT, strings.isVi)
@@ -419,7 +423,7 @@ fun LocalGameScreen(
                 isVi = strings.isVi,
                 compact = true,
                 onSwitchCoach = {
-                    val list = BotCatalog.coaches
+                    val list = if (isLadder) CoachPack.coaches else BotCatalog.coaches
                     val next = list[(list.indexOfFirst { it.id == coach.id } + 1) % list.size]
                     onSelectCoachId(next.id)
                     feedback.playEffect(SfxType.CLICK, prefs.soundEnabled)

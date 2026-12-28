@@ -10,6 +10,10 @@ import com.example.chess.GameAnalysisResult
 import com.example.chess.OnlineEloOutcome
 import com.example.chess.StartingSkillTier
 import com.example.chess.Ladder
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.combine
+import com.example.chess.EloRanks
 import com.example.data.ladderWinsOf
 import com.example.data.AccentPalette
 import com.example.data.AccountAuthHelper
@@ -768,6 +772,35 @@ class LarpChessViewModel(
                 username = activeDisplayName()
             )
             onSettled(outcome)
+        }
+    }
+
+    fun setLadderCoach(id: String) {
+        viewModelScope.launch { prefsRepo.setLadderCoachId(id) }
+    }
+
+    private val _rankUpElo = MutableStateFlow<Int?>(null)
+    /** Elo to celebrate, set when the player reaches a higher rank by any route. */
+    val rankUpElo: StateFlow<Int?> = _rankUpElo.asStateFlow()
+
+    fun dismissRankUp() {
+        _rankUpElo.value = null
+    }
+
+    init {
+        viewModelScope.launch {
+            combine(prefsRepo.preferencesFlow, firebaseUser, cloudProfile) { prefs, user, cloud ->
+                when {
+                    user == null -> "guest" to prefs.guestRapid
+                    // wait for this account's own profile before judging its rank
+                    cloud != null && cloud.userId == user.uid -> user.uid to cloud.rapidRating.toInt()
+                    else -> null
+                }
+            }.filterNotNull().distinctUntilChanged().collect { (owner, elo) ->
+                val level = EloRanks.forElo(elo).level
+                val previous = prefsRepo.swapSeenRank(owner, level)
+                if (previous != null && level > previous) _rankUpElo.value = elo
+            }
         }
     }
 

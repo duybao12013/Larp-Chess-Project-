@@ -78,6 +78,7 @@ data class AppPreferences(
     val guestRapid: Int = 1200,
     /** Entries are "<owner>:<botId>", owner being the account uid or "guest". */
     val ladderBeaten: Set<String> = emptySet(),
+    val ladderCoachId: String = "pack_botcoach",
     val guestBlitz: Int = 1000,
     val guestBullet: Int = 900,
     val guestPuzzleRating: Int = 850,
@@ -169,6 +170,7 @@ class PreferencesRepository(private val context: Context) {
         val GUEST_STREAK = intPreferencesKey("guest_streak")
         val SOLVED_PUZZLES = stringSetPreferencesKey("solved_puzzles")
         val LADDER_BEATEN = stringSetPreferencesKey("ladder_beaten")
+        val LADDER_COACH = stringPreferencesKey("ladder_coach_id")
         val COMPLETED_LESSONS = stringSetPreferencesKey("completed_lessons")
         val GAMES_PLAYED = intPreferencesKey("games_played")
         val WINS = intPreferencesKey("wins")
@@ -237,6 +239,7 @@ class PreferencesRepository(private val context: Context) {
             guestUsername = p[Keys.GUEST_NAME] ?: "Guest",
             guestRapid = p[Keys.GUEST_RAPID] ?: 700,
             ladderBeaten = p[Keys.LADDER_BEATEN] ?: emptySet(),
+            ladderCoachId = p[Keys.LADDER_COACH] ?: "pack_botcoach",
             guestBlitz = p[Keys.GUEST_BLITZ] ?: 700,
             guestBullet = p[Keys.GUEST_BULLET] ?: 700,
             guestPuzzleRating = p[Keys.GUEST_PUZZLE] ?: 850,
@@ -430,6 +433,19 @@ class PreferencesRepository(private val context: Context) {
         context.dataStore.edit { p ->
             p[Keys.COMPLETED_LESSONS] = (p[Keys.COMPLETED_LESSONS] ?: emptySet()) + lessonId
         }
+    }
+
+    suspend fun setLadderCoachId(id: String) = context.dataStore.edit { p -> p[Keys.LADDER_COACH] = id }
+
+    /** Stores the rank level last shown to [owner] and returns the previous one, if any. */
+    suspend fun swapSeenRank(owner: String, level: Int): Int? {
+        val key = intPreferencesKey("rank_seen_$owner")
+        var previous: Int? = null
+        context.dataStore.edit { p ->
+            previous = p[key]
+            p[key] = level
+        }
+        return previous
     }
 
     suspend fun recordLadderWin(owner: String, botId: String) = context.dataStore.edit { p ->

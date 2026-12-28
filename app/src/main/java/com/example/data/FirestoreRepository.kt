@@ -515,24 +515,27 @@ class FirestoreRepository(private val db: FirebaseFirestore) {
         Result.failure(e)
     }
 
+    suspend fun fetchLeaderboard(): Result<List<PublicProfile>> = try {
+        Result.success(
+            db.collection("publicProfiles")
+                .whereEqualTo("publicVisible", true)
+                .limit(100)
+                .get()
+                .await()
+                .toObjects(PublicProfile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                .sortedByDescending { it.rapidRating }
+        )
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        handleFirestoreError(e, OperationType.LIST, "publicProfiles")
+        Result.failure(e)
+    }
+
     /** Top players, re-read once a minute while something is collecting. */
     fun observeLeaderboard(): Flow<List<PublicProfile>> = flow {
         while (auth.currentUser != null) {
-            try {
-                val snap = db.collection("publicProfiles")
-                    .whereEqualTo("publicVisible", true)
-                    .limit(100)
-                    .get()
-                    .await()
-                emit(
-                    snap.toObjects(PublicProfile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-                        .sortedByDescending { it.rapidRating }
-                )
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                handleFirestoreError(e, OperationType.LIST, "publicProfiles")
-            }
+            fetchLeaderboard().onSuccess { emit(it) }
             delay(LEADERBOARD_REFRESH_MS)
         }
     }
