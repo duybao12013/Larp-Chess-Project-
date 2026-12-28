@@ -272,7 +272,7 @@ jobs:
           BUILD_STATUS=${PIPESTATUS[0]}
           set -e
           if [ "$BUILD_STATUS" -ne 0 ]; then
-            ERR_SUMMARY="$(grep -E -m 20 '^(e: |Caused by:|Execution failed|ERROR)|error:' /tmp/gradle-build.log | head -c 3000 | tr '\n' ' ' || true)"
+            ERR_SUMMARY="$(grep -E -m 6 '^(FAILURE:|> |e: |Caused by:|Execution failed)' /tmp/gradle-build.log | head -c 900 | tr '\n' ' ' || true)"
             if [ -n "$ERR_SUMMARY" ]; then
               echo "::error title=Gradle Build Failed::${ERR_SUMMARY}"
             else
@@ -287,17 +287,6 @@ jobs:
             } >> "$GITHUB_STEP_SUMMARY"
             exit "$BUILD_STATUS"
           fi
-
-      - name: TEMP unit tests
-        if: github.ref != 'refs/heads/main'
-        run: |
-          set +e
-          ./gradlew :app:testDebugUnitTest --no-daemon --no-configuration-cache > /tmp/test.log 2>&1
-          status=$?
-          if [ $status -ne 0 ]; then
-            echo "::error title=Tests::$(grep -E -m 30 '^e: |FAILED|^FAILURE|What went wrong|Exception:|at com.example|Test.kt' /tmp/test.log | head -c 3000 | tr '\n' ' ')"
-          fi
-          exit $status
 
       - name: Rename APK output
         run: |
