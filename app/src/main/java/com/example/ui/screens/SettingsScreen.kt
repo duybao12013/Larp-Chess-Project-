@@ -124,7 +124,7 @@ fun SettingsScreen(
     isSignedIn: Boolean,
     isAdmin: Boolean,
     hasPremiumAccess: Boolean = false,
-    isGlobalTrialActive: Boolean = false,
+    ownsPack: (LarpStylePack) -> Boolean = { true },
     onBack: () -> Unit,
     onSignIn: () -> Unit,
     onSignOut: () -> Unit,
@@ -163,7 +163,6 @@ fun SettingsScreen(
 ) {
     val accent = MaterialTheme.colorScheme.primary
     val hasPro = hasPremiumAccess
-    val hasPersonalPro = cloudProfile?.hasActivePremium() == true
     val displayName = cloudProfile?.username?.takeIf { it.isNotBlank() } ?: prefs.guestUsername
     val selectedAvatarRes = remember(prefs.selectedAvatarId) { BotCatalog.findAvatarRes(prefs.selectedAvatarId) }
 
@@ -312,8 +311,6 @@ fun SettingsScreen(
                         Text(
                             text = if (isSignedIn) {
                                 when {
-                                    hasPersonalPro -> "PRO • ${cloudProfile?.premiumDaysRemaining() ?: 0} ${strings.daysLeft}"
-                                    isGlobalTrialActive -> if (strings.isVi) "FREE TRIAL ĐANG MỞ" else "FREE TRIAL ACTIVE"
                                     displayEmail.isNotBlank() && emailVerified -> "$displayEmail ✓"
                                     displayEmail.isNotBlank() -> if (strings.isVi) "Chờ xác minh: $displayEmail" else "Verify: $displayEmail"
                                     else -> if (strings.isVi) "Thêm email khôi phục trong Cài đặt" else "Add recovery email below"
@@ -352,25 +349,8 @@ fun SettingsScreen(
                 SettingsNavRow(
                     icon = Icons.Rounded.WorkspacePremium,
                     iconTint = ChampGold,
-                    title = strings.upgradePremium,
-                    subtitle = if (hasPro) "${strings.proActive} • ${cloudProfile?.premiumDaysRemaining() ?: 0} ${strings.daysLeft}"
-                    else strings.upgradePremiumSub,
-                    trailing = {
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = Color(0xFF282647),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, RoyalPurple.copy(alpha = 0.5f))
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(Icons.Rounded.WorkspacePremium, contentDescription = null, tint = ChampGold, modifier = Modifier.size(14.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text("Pro", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                            }
-                        }
-                    },
+                    title = "Shop",
+                    subtitle = if (strings.isVi) "Mua bằng xu & kim cương kiếm được khi chơi" else "Buy with coins & diamonds earned by playing",
                     onClick = onOpenStore,
                     modifier = Modifier.testTag("settings_premium_row")
                 )
@@ -448,8 +428,7 @@ fun SettingsScreen(
                     subtitle = if (strings.isVi) "Quân chữ M vàng • Menu đen cẩm thạch" else "Gold M-crest pieces • Black marble home",
                     badgeColor = Color(0xFFE8B949),
                     isActive = prefs.activeStylePack == LarpStylePack.MAGNUS_CARLSEN,
-                    isLocked = false,
-                    isTrial = false,
+                    isLocked = !ownsPack(LarpStylePack.MAGNUS_CARLSEN),
                     activeLabel = if (strings.isVi) "ĐANG BẬT" else "ACTIVE",
                     onClick = { onOpenStylePack(LarpStylePack.MAGNUS_CARLSEN) },
                     modifier = Modifier.testTag("pack_row_magnus_carlsen")
@@ -461,8 +440,7 @@ fun SettingsScreen(
                     subtitle = if (strings.isVi) "Quân chữ H tím • Menu khói tím" else "Purple H-crest pieces • Violet home",
                     badgeColor = Color(0xFFA855F7),
                     isActive = prefs.activeStylePack == LarpStylePack.HIKARU_NAKAMURA,
-                    isLocked = false,
-                    isTrial = false,
+                    isLocked = !ownsPack(LarpStylePack.HIKARU_NAKAMURA),
                     activeLabel = if (strings.isVi) "ĐANG BẬT" else "ACTIVE",
                     onClick = { onOpenStylePack(LarpStylePack.HIKARU_NAKAMURA) },
                     modifier = Modifier.testTag("pack_row_hikaru_nakamura")
@@ -474,8 +452,7 @@ fun SettingsScreen(
                     subtitle = if (strings.isVi) "Mọi nước đi !! • Nhạc ET khi thắng" else "Every move !! • ET win track",
                     badgeColor = Color(0xFF5CF23A),
                     isActive = prefs.activeStylePack == LarpStylePack.WITTY_ALIEN,
-                    isLocked = false,
-                    isTrial = false,
+                    isLocked = !ownsPack(LarpStylePack.WITTY_ALIEN),
                     activeLabel = if (strings.isVi) "ĐANG BẬT" else "ACTIVE",
                     onClick = { onOpenStylePack(LarpStylePack.WITTY_ALIEN) },
                     modifier = Modifier.testTag("pack_row_witty_alien")
@@ -487,8 +464,7 @@ fun SettingsScreen(
                     subtitle = if (strings.isVi) "Mọi nước đi ?? • Menu cổ điển vàng" else "Every move ?? • Vintage gold home",
                     badgeColor = Color(0xFFD9B464),
                     isActive = prefs.activeStylePack == LarpStylePack.BOBBY_FISCHER,
-                    isLocked = false,
-                    isTrial = false,
+                    isLocked = !ownsPack(LarpStylePack.BOBBY_FISCHER),
                     activeLabel = if (strings.isVi) "ĐANG BẬT" else "ACTIVE",
                     onClick = { onOpenStylePack(LarpStylePack.BOBBY_FISCHER) },
                     modifier = Modifier.testTag("pack_row_bobby_fischer")
@@ -500,11 +476,22 @@ fun SettingsScreen(
                     subtitle = if (strings.isVi) "GothamChess • THE ROOK! • Menu xanh vàng" else "GothamChess • THE ROOK! • Blue/gold home",
                     badgeColor = Color(0xFFF4C430),
                     isActive = prefs.activeStylePack == LarpStylePack.LEVY_ROZMAN,
-                    isLocked = false,
-                    isTrial = false,
+                    isLocked = !ownsPack(LarpStylePack.LEVY_ROZMAN),
                     activeLabel = if (strings.isVi) "ĐANG BẬT" else "ACTIVE",
                     onClick = { onOpenStylePack(LarpStylePack.LEVY_ROZMAN) },
                     modifier = Modifier.testTag("pack_row_levy_rozman")
+                )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                StylePackSettingsRow(
+                    portraitRes = R.drawable.lql_avatar,
+                    title = "Lê Quang Liêm",
+                    subtitle = if (strings.isVi) "Bàn cờ sao vàng • Sticker • Cờ chiến thắng" else "Star board • Stickers • Victory flag",
+                    badgeColor = Color(0xFFFF3B30),
+                    isActive = prefs.activeStylePack == LarpStylePack.LE_QUANG_LIEM,
+                    isLocked = !ownsPack(LarpStylePack.LE_QUANG_LIEM),
+                    activeLabel = if (strings.isVi) "ĐANG BẬT" else "ACTIVE",
+                    onClick = { onOpenStylePack(LarpStylePack.LE_QUANG_LIEM) },
+                    modifier = Modifier.testTag("pack_row_le_quang_liem")
                 )
             }
         }
@@ -518,13 +505,12 @@ fun SettingsScreen(
                     icon = Icons.Rounded.MusicNote,
                     title = if (strings.isVi) "Âm thanh nước đi (MP3)" else "Custom Move Sound (MP3)",
                     subtitle = when {
-                        !hasPro -> if (strings.isVi) "Cần Premium để tải MP3 riêng" else "Requires Premium to upload MP3"
+                        !hasPro -> if (strings.isVi) "Mua trong Shop để tải MP3 riêng" else "Unlock in the Shop to upload MP3"
                         prefs.customMoveSoundPath.isNotBlank() -> if (strings.isVi) "Đã tải lên MP3 riêng" else "Custom MP3 active"
                         else -> if (strings.isVi) "Mặc định / Gói phong cách" else "Default / Pack sound"
                     },
                     hasCustom = hasPro && prefs.customMoveSoundPath.isNotBlank(),
                     isLocked = !hasPro,
-                    isTrialActive = !hasPersonalPro && isGlobalTrialActive,
                     onPick = {
                         if (hasPro) moveAudioPicker.launch(arrayOf("audio/mpeg", "audio/*"))
                         else onOpenStore()
@@ -538,13 +524,12 @@ fun SettingsScreen(
                     icon = Icons.Rounded.EmojiEvents,
                     title = if (strings.isVi) "Nhạc chiến thắng (MP3)" else "Custom Win Sound (MP3)",
                     subtitle = when {
-                        !hasPro -> if (strings.isVi) "Cần Premium để tải MP3 riêng" else "Requires Premium to upload MP3"
+                        !hasPro -> if (strings.isVi) "Mua trong Shop để tải MP3 riêng" else "Unlock in the Shop to upload MP3"
                         prefs.customWinSoundPath.isNotBlank() -> if (strings.isVi) "Đã tải lên MP3 riêng" else "Custom MP3 active"
                         else -> if (strings.isVi) "Mặc định / Nhạc ET" else "Default / Pack song"
                     },
                     hasCustom = hasPro && prefs.customWinSoundPath.isNotBlank(),
                     isLocked = !hasPro,
-                    isTrialActive = !hasPersonalPro && isGlobalTrialActive,
                     onPick = {
                         if (hasPro) winAudioPicker.launch(arrayOf("audio/mpeg", "audio/*"))
                         else onOpenStore()
@@ -946,7 +931,6 @@ private fun StylePackSettingsRow(
     badgeColor: Color,
     isActive: Boolean,
     isLocked: Boolean,
-    isTrial: Boolean,
     activeLabel: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -993,20 +977,8 @@ private fun StylePackSettingsRow(
                         horizontalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         Icon(Icons.Rounded.Lock, contentDescription = "Pro", tint = ChampGold, modifier = Modifier.size(11.dp))
-                        Text("PRO", color = ChampGold, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
+                        Text("SHOP", color = ChampGold, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
                     }
-                }
-                Spacer(Modifier.width(4.dp))
-            }
-            isTrial -> {
-                Surface(shape = RoundedCornerShape(8.dp), color = RoyalPurple.copy(alpha = 0.24f)) {
-                    Text(
-                        "TRIAL",
-                        color = RoyalPurple,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
-                    )
                 }
                 Spacer(Modifier.width(4.dp))
             }
@@ -1022,7 +994,6 @@ private fun CustomMediaRow(
     subtitle: String,
     hasCustom: Boolean,
     isLocked: Boolean = false,
-    isTrialActive: Boolean = false,
     onPick: () -> Unit,
     onPreview: (() -> Unit)?,
     onClear: () -> Unit,
@@ -1053,17 +1024,7 @@ private fun CustomMediaRow(
                 if (isLocked) {
                     Surface(shape = RoundedCornerShape(6.dp), color = ChampGold.copy(alpha = 0.2f)) {
                         Text(
-                            text = "PRO",
-                            fontSize = 9.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = ChampGold,
-                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
-                        )
-                    }
-                } else if (isTrialActive) {
-                    Surface(shape = RoundedCornerShape(6.dp), color = ChampGold.copy(alpha = 0.2f)) {
-                        Text(
-                            text = "TRIAL",
+                            text = "SHOP",
                             fontSize = 9.sp,
                             fontWeight = FontWeight.ExtraBold,
                             color = ChampGold,

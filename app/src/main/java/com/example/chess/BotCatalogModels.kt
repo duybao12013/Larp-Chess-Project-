@@ -121,6 +121,13 @@ object BotCatalog {
             titleEn = "Gotham Tactician",
             titleVi = "Phong cách Gotham",
             baseAvatarRes = R.drawable.pack_levy_rozman
+        ),
+        CoachProfile(
+            id = "le_quang_liem",
+            name = "Liêm Coach",
+            titleEn = "Vietnam Spirit",
+            titleVi = "Tinh thần Việt Nam",
+            baseAvatarRes = R.drawable.lql_avatar
         )
     )
 
@@ -138,6 +145,7 @@ object BotCatalog {
     @DrawableRes
     fun findAvatarRes(id: String?): Int? {
         if (id.isNullOrBlank()) return null
+        com.example.data.Shop.avatarById(id)?.let { return it.art }
         return bots.firstOrNull { it.id == id }?.avatarRes
     }
 
@@ -152,6 +160,15 @@ object BotCatalog {
     ): String {
         if (coach.id.startsWith("pack_")) return CoachPack.line(mood, isVi)
         when (coach.id) {
+            "le_quang_liem" -> return when (mood) {
+                CoachMood.VICTORY -> if (isVi) "Chiến thắng! Tự hào quá!" else "Victory! Make Vietnam proud!"
+                CoachMood.DEFEAT -> if (isVi) "Không sao, bình tĩnh làm lại nhé." else "No worries. Stay calm and try again."
+                CoachMood.BRILLIANT -> if (isVi) "Xuất sắc! Tính toán rất sâu." else "Excellent! Deep calculation."
+                CoachMood.SAD, CoachMood.WARNING, CoachMood.SURPRISED ->
+                    if (bestSan != null) { if (isVi) "Bình tĩnh nhé, $bestSan tốt hơn." else "Stay calm, $bestSan was better." }
+                    else if (isVi) "Kiểm tra kỹ đe dọa của đối thủ." else "Check your opponent's threats."
+                else -> if (isVi) "Vững vàng! Cứ thế tiếp tục." else "Solid! Keep it up."
+            }
             "witty_alien" -> return when (mood) {
                 CoachMood.VICTORY -> if (isVi) "ET là người ngoài hành tinh!! Chiến thắng quá đỉnh!!" else "ET is an alien!! Out-of-this-world victory!!"
                 CoachMood.DEFEAT -> if (isVi) "Vẫn là thiên tài vì tôi bảo thế!" else "Still brilliant cuz I said so!"

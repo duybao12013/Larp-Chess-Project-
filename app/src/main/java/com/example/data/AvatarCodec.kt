@@ -31,6 +31,17 @@ object AvatarCodec {
         null
     }
 
+    fun encodeResource(context: Context, resId: Int): String? = try {
+        BitmapFactory.decodeResource(context.resources, resId)?.let { bmp ->
+            val small = Bitmap.createScaledBitmap(bmp, SIZE, SIZE, true)
+            val out = ByteArrayOutputStream()
+            small.compress(Bitmap.CompressFormat.JPEG, 78, out)
+            Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP).takeIf { it.length <= MAX_CHARS }
+        }
+    } catch (_: Exception) {
+        null
+    }
+
     fun decode(b64: String): Bitmap? = if (b64.isBlank() || b64.length > MAX_CHARS) null else try {
         val bytes = Base64.decode(b64, Base64.NO_WRAP)
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size)

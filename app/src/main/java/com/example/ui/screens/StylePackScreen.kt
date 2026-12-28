@@ -219,6 +219,27 @@ private fun specFor(pack: LarpStylePack): PackThemeSpec = when (pack) {
             listOf(Color(0xFF27272A), Color(0xFF08080A))
         )
     )
+    LarpStylePack.LE_QUANG_LIEM -> PackThemeSpec(
+        pack = pack,
+        titleEn = "Lê Quang Liêm Pack",
+        titleVi = "Gói Lê Quang Liêm",
+        subtitleEn = "Show your support for Vietnam!",
+        subtitleVi = "Tự hào cờ vua Việt Nam!",
+        quote = "Fan-made • Vietnam spirit",
+        badgeRuleEn = "Star board • Stickers • Victory flag",
+        badgeRuleVi = "Bàn cờ sao • Sticker • Cờ chiến thắng",
+        badgeText = "★",
+        accent = Color(0xFFFF3B30),
+        bgTop = Color(0xFF2A0507),
+        bgBottom = Color(0xFF0A0203),
+        cardBg = Color(0xFF1C0A0B),
+        secondaryGlow = Color(0xFFF2C14E),
+        portraitRes = R.drawable.lql_hero,
+        menuLabels = emptyList(),
+        pieceTints = emptyList(),
+        boardSwatches = emptyList(),
+        bgGradients = emptyList()
+    )
     else -> PackThemeSpec(
         pack = LarpStylePack.LEVY_ROZMAN,
         titleEn = "Levy Rozman Mode",
@@ -258,10 +279,10 @@ fun StylePackScreen(
     strings: LarpStrings,
     prefs: AppPreferences,
     hasAccess: Boolean = true,
-    isGlobalTrialActive: Boolean = false,
+    price: Int = 0,
     feedback: ChessFeedback,
     onTogglePack: (Boolean) -> Unit,
-    onRequirePremium: () -> Unit = {},
+    onBuy: () -> Unit = {},
     onUpdateMenu: (Int) -> Unit,
     onUpdatePiece: (Int) -> Unit,
     onUpdateBoard: (Int) -> Unit,
@@ -410,7 +431,7 @@ fun StylePackScreen(
                 }
             }
 
-            // Enable toggle card (locked with PRO badge if user has no Premium/Trial access)
+            // Enable toggle card; shows the price until the pack is bought
             item {
                 Surface(
                     shape = RoundedCornerShape(18.dp),
@@ -424,7 +445,7 @@ fun StylePackScreen(
                         }
                     ),
                     modifier = Modifier.fillMaxWidth().clickable {
-                        if (hasAccess) onTogglePack(!isEnabled) else onRequirePremium()
+                        if (hasAccess) onTogglePack(!isEnabled) else onBuy()
                     }
                 ) {
                     Row(
@@ -449,31 +470,10 @@ fun StylePackScreen(
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 15.sp
                                 )
-                                if (!hasAccess) {
-                                    Surface(shape = RoundedCornerShape(6.dp), color = ChampGold.copy(alpha = 0.22f)) {
-                                        Text(
-                                            "PRO",
-                                            color = ChampGold,
-                                            fontSize = 9.sp,
-                                            fontWeight = FontWeight.ExtraBold,
-                                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
-                                        )
-                                    }
-                                } else if (isGlobalTrialActive) {
-                                    Surface(shape = RoundedCornerShape(6.dp), color = spec.accent.copy(alpha = 0.2f)) {
-                                        Text(
-                                            "TRIAL",
-                                            color = spec.accent,
-                                            fontSize = 9.sp,
-                                            fontWeight = FontWeight.ExtraBold,
-                                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
-                                        )
-                                    }
-                                }
                             }
                             Text(
                                 text = if (!hasAccess) {
-                                    if (strings.isVi) "Xem trước miễn phí • Nhấn để nhập mã Larp Premium" else "Free preview • Tap to unlock with Larp Premium"
+                                    if (strings.isVi) "Nhấn để mua: $price xu" else "Tap to buy: $price coins"
                                 } else {
                                     if (strings.isVi) "Tự động bật HLV & huy hiệu ${spec.badgeText}" else "Auto-enables coach & ${spec.badgeText} badge"
                                 },
@@ -484,7 +484,7 @@ fun StylePackScreen(
                         if (!hasAccess) {
                             Icon(
                                 imageVector = Icons.Rounded.Lock,
-                                contentDescription = "Premium Required",
+                                contentDescription = "Locked",
                                 tint = ChampGold,
                                 modifier = Modifier.padding(horizontal = 8.dp).size(24.dp)
                             )
@@ -504,6 +504,9 @@ fun StylePackScreen(
                 }
             }
 
+            if (pack == LarpStylePack.LE_QUANG_LIEM) {
+                item { LiemPackContent(strings.isVi, spec.accent, spec.cardBg) }
+            } else {
             // Custom Menu section
             item {
                 PackSectionHeader(Icons.Rounded.Palette, spec.accent, if (strings.isVi) "Giao diện Menu" else "Custom Menu")
@@ -839,7 +842,53 @@ fun StylePackScreen(
                 }
                 Spacer(Modifier.height(14.dp))
             }
+            }
         }
+    }
+}
+
+@Composable
+private fun LiemPackContent(isVi: Boolean, accent: Color, cardBg: Color) {
+    @Composable
+    fun panel(title: String, content: @Composable () -> Unit) {
+        Surface(shape = RoundedCornerShape(16.dp), color = cardBg, border = BorderStroke(1.dp, accent.copy(alpha = 0.4f)), modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                content()
+            }
+        }
+    }
+
+    @Composable
+    fun art(res: Int, modifier: Modifier) =
+        Image(painterResource(res), contentDescription = null, contentScale = ContentScale.Fit, modifier = modifier)
+
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        panel(if (isVi) "Avatar độc quyền" else "Exclusive Avatar") {
+            art(R.drawable.lql_avatar, Modifier.size(120.dp).clip(RoundedCornerShape(14.dp)))
+        }
+        panel(if (isVi) "Bàn cờ đặc biệt" else "Special Chess Board") {
+            art(R.drawable.lql_board, Modifier.fillMaxWidth().height(160.dp))
+        }
+        panel(if (isVi) "Sticker trong ván" else "In-Game Emojis") {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(R.drawable.lql_emoji_1, R.drawable.lql_emoji_2, R.drawable.lql_emoji_3, R.drawable.lql_emoji_4)
+                    .forEach { art(it, Modifier.weight(1f).clip(RoundedCornerShape(10.dp))) }
+            }
+        }
+        panel(if (isVi) "Cờ & hiệu ứng khi thắng" else "Flag & victory effects") {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+                art(R.drawable.lql_flag, Modifier.size(90.dp))
+                art(R.drawable.lql_crown, Modifier.size(80.dp))
+                art(R.drawable.lql_ring, Modifier.size(100.dp))
+            }
+        }
+        Text(
+            if (isVi) "Gói do fan làm, không liên kết hay được kỳ thủ Lê Quang Liêm xác nhận."
+            else "Fan-made pack, not affiliated with or endorsed by Lê Quang Liêm.",
+            color = Color.White.copy(alpha = 0.6f), fontSize = 11.sp
+        )
+        Spacer(Modifier.height(10.dp))
     }
 }
 

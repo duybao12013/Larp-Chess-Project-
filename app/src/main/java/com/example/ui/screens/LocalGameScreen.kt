@@ -75,7 +75,10 @@ import com.example.ui.LarpStrings
 import com.example.ui.SfxType
 import com.example.ui.components.AvatarImage
 import com.example.ui.components.ChessBoardView
+import com.example.ui.components.BoxStickerPop
 import com.example.ui.components.CoachReactionBar
+import com.example.ui.components.LiemEmojiButton
+import com.example.ui.components.LiemVictory
 import com.example.ui.components.RankTitleChip
 import com.example.ui.theme.BlunderRed
 import com.example.ui.theme.BrilliantTeal
@@ -149,6 +152,7 @@ fun LocalGameScreen(
     var aiThinking by remember { mutableStateOf(false) }
     var premove by remember { mutableStateOf<Pair<Square, Square>?>(null) }
     var premoveSelectedSq by remember { mutableStateOf<Square?>(null) }
+    var sticker by remember { mutableStateOf<Int?>(null) }
     var rankedOutcome by remember { mutableStateOf<OnlineEloOutcome?>(null) }
 
     var whiteClockMs by remember { mutableLongStateOf(if (timeControlSec > 0) timeControlSec * 1000L else -1L) }
@@ -267,7 +271,7 @@ fun LocalGameScreen(
                     coachMood = CoachMood.HAPPY
                     coachLine = if (strings.isVi) "Chơi. Suy nghĩ. Chiến thắng." else "Play. Think. Win."
                 }
-                LarpStylePack.NONE -> {
+                LarpStylePack.LE_QUANG_LIEM, LarpStylePack.NONE -> {
                     coachMood = CoachMood.THINKING
                     scope.launch {
                         val (cls, bestSan) = withContext(Dispatchers.Default) {
@@ -400,6 +404,9 @@ fun LocalGameScreen(
                     maxLines = 1
                 )
             }
+            if (activeStylePack == LarpStylePack.LE_QUANG_LIEM) {
+                LiemEmojiButton { sticker = it }
+            }
             if (!prefs.coachEnabled) {
                 TextButton(onClick = { onSetCoachEnabled(true) }) {
                     Text(if (strings.isVi) "HLV" else "Coach", fontSize = 12.sp, fontWeight = FontWeight.Bold)
@@ -462,6 +469,7 @@ fun LocalGameScreen(
                 LarpStylePack.LEVY_ROZMAN -> toSq to "Tricky?"
                 LarpStylePack.HIKARU_NAKAMURA -> toSq to "!!"
                 LarpStylePack.MAGNUS_CARLSEN -> toSq to "!"
+                LarpStylePack.LE_QUANG_LIEM -> toSq to "★"
                 LarpStylePack.NONE -> null
             }
         }
@@ -471,6 +479,7 @@ fun LocalGameScreen(
             LarpStylePack.LEVY_ROZMAN -> Color(0xFFF4C430)
             LarpStylePack.HIKARU_NAKAMURA -> Color(0xFFA855F7)
             LarpStylePack.MAGNUS_CARLSEN -> Color(0xFFE8B949)
+            LarpStylePack.LE_QUANG_LIEM -> Color(0xFFD71920)
             LarpStylePack.NONE -> null
         }
         val packPieceVariant = when (activeStylePack) {
@@ -479,8 +488,9 @@ fun LocalGameScreen(
             LarpStylePack.BOBBY_FISCHER -> prefs.fischerPieceStyle
             LarpStylePack.HIKARU_NAKAMURA -> prefs.hikaruPieceStyle
             LarpStylePack.MAGNUS_CARLSEN -> prefs.magnusPieceStyle
-            LarpStylePack.NONE -> 0
+            LarpStylePack.LE_QUANG_LIEM, LarpStylePack.NONE -> 0
         }
+        Box {
         ChessBoardView(
             state = state,
             boardTheme = prefs.boardTheme,
@@ -558,6 +568,14 @@ fun LocalGameScreen(
                 color = Color(0xFFF59E0B),
                 modifier = Modifier.clickable { premove = null; premoveSelectedSq = null }.padding(horizontal = 4.dp)
             )
+        }
+
+        if (activeStylePack == LarpStylePack.LE_QUANG_LIEM) {
+            sticker?.let { BoxStickerPop(it, { sticker = null }, Modifier.align(Alignment.Center)) }
+            val won = (status == GameStatus.CHECKMATE_WHITE_WINS && playerIsWhite) ||
+                (status == GameStatus.CHECKMATE_BLACK_WINS && !playerIsWhite)
+            if (vsAi && won) LiemVictory(Modifier.matchParentSize())
+        }
         }
 
         // Bottom Player Bar

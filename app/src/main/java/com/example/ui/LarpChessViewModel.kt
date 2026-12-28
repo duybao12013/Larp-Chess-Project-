@@ -1,5 +1,15 @@
 package com.example.ui
 
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import com.example.data.Wallet
+import com.example.data.ShopItem
+import com.example.data.ShopAvatar
+import com.example.data.Shop
+import com.example.data.Rewards
+import com.example.data.Reward
+import com.example.data.Currency
+import com.example.data.AvatarCodec
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -24,7 +34,6 @@ import com.example.data.CustomMediaStorage
 import com.example.data.FirestoreRepository
 import com.example.data.FriendRequest
 import com.example.data.Friendship
-import com.example.data.GlobalTrialConfig
 import com.example.data.LarpStylePack
 import com.example.data.LocalAdminAuth
 import com.example.data.LocalChessDatabase
@@ -32,7 +41,6 @@ import com.example.data.LocalGameEntity
 import com.example.data.OnlineMatch
 import com.example.data.PieceStyle
 import com.example.data.PreferencesRepository
-import com.example.data.PremiumCode
 import com.example.data.PublicProfile
 import com.example.data.SavedGame
 import com.example.data.UserProfile
@@ -73,6 +81,7 @@ sealed interface AppRoute {
         val ladder: Boolean = false
     ) : AppRoute
     data object Ladder : AppRoute
+    data object Avatars : AppRoute
     data class OnlineGame(val matchId: String) : AppRoute
     data class Puzzles(val startIndex: Int = 0) : AppRoute
     data class Lessons(val lessonId: String? = null) : AppRoute
@@ -151,25 +160,74 @@ class LarpChessViewModel(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val globalTrial: StateFlow<GlobalTrialConfig?> = _firebaseUser
-        .flatMapLatest { user ->
-            if (user == null) flowOf(null)
-            else firestoreRepo.observeGlobalTrial().catch { e ->
-                if (unwrapFs(e) == null && e is CancellationException) throw e
-                emit(null)
-            }
-        }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+    /** Coins, diamonds, XP and purchases of the signed-in account, or of the guest. */
+    val wallet: StateFlow<Wallet> = _firebaseUser
+        .flatMapLatest { user -> prefsRepo.walletFlow(user?.uid ?: "guest") }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, Wallet())
 
-    val adminCodes: StateFlow<List<PremiumCode>> = _firebaseUser
-        .flatMapLatest { user ->
-            if (user == null || !firestoreRepo.isCurrentUserAdmin()) flowOf(emptyList())
-            else firestoreRepo.observeAdminCodes().catch { e ->
-                if (unwrapFs(e) == null && e is CancellationException) throw e
-                emit(emptyList())
-            }
+    private fun walletOwner(): String = _firebaseUser.value?.uid ?: "guest"
+
+    private val isVietnamese: Boolean get() = preferences.value.language == AppLanguage.VIETNAMESE
+
+    fun ownsEverything(): Boolean = isAdmin()
+
+    fun owns(id: String): Boolean = ownsEverything() || wallet.value.owns(id)
+
+    fun buy(item: ShopItem, onBought: () -> Unit = {}) = viewModelScope.launch {
+        val bought = prefsRepo.updateWallet(walletOwner()) { it.buy(item) }
+        if (bought != null) {
+            feedback.playEffect(SfxType.BRILLIANT, preferences.value.soundEnabled, preferences.value.vibrationEnabled)
+            _snackbar.emit(if (isVietnamese) "Đã mua ${item.nameVi}!" else "Unlocked ${item.nameEn}!")
+            onBought()
+        } else if (!wallet.value.owns(item.id)) {
+            val gems = item.currency == Currency.DIAMONDS
+            _snackbar.emit(
+                if (isVietnamese) "Chưa đủ ${if (gems) "kim cương" else "xu"} — chơi Ladder để kiếm thêm!"
+                else "Not enough ${if (gems) "diamonds" else "coins"} — play the Ladder to earn more!"
+            )
         }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    }
+
+    fun claimDaily() = viewModelScope.launch {
+        val now = System.currentTimeMillis()
+        val today = (now + java.util.TimeZone.getDefault().getOffset(now)) / 86_400_000L
+        val claimed = prefsRepo.updateWallet(walletOwner()) { it.claimDaily(today) }
+        _snackbar.emit(
+            if (claimed != null) {
+                if (isVietnamese) "Quà hằng ngày: +${Rewards.DAILY_COINS} xu, +${Rewards.DAILY_DIAMONDS} kim cương"
+                else "Daily gift: +${Rewards.DAILY_COINS} coins, +${Rewards.DAILY_DIAMONDS} diamonds"
+            } else {
+                if (isVietnamese) "Hôm nay bạn đã nhận quà rồi." else "Today's gift is already claimed."
+            }
+        )
+    }
+
+    private suspend fun grant(reward: Reward) {
+        if (reward.isEmpty) return
+        val (before, after) = prefsRepo.updateWallet(walletOwner()) { it.apply(reward) } ?: return
+        val coins = after.coins - before.coins
+        val gems = after.diamonds - before.diamonds
+        val parts = listOfNotNull(
+            if (coins > 0) "+$coins ${if (isVietnamese) "xu" else "coins"}" else null,
+            if (gems > 0) "+$gems ${if (isVietnamese) "kim cương" else "diamonds"}" else null,
+            "+${reward.xp} XP",
+            if (after.level.level > before.level.level) "Level ${after.level.level}!" else null
+        )
+        _snackbar.emit(parts.joinToString(" • "))
+    }
+
+    /** Equips a shop avatar, and publishes it as the profile picture when signed in. */
+    fun equipAvatar(avatar: ShopAvatar) = viewModelScope.launch {
+        if (!ownsEverything() && !wallet.value.ownsAvatar(avatar)) return@launch
+        prefsRepo.setSelectedAvatarId(avatar.id)
+        val uid = _firebaseUser.value?.uid
+        if (uid != null) {
+            val picture = withContext(Dispatchers.Default) { AvatarCodec.encodeResource(getApplication(), avatar.art) }
+            val profile = firestoreRepo.getPublicProfile(uid).getOrNull()
+            if (picture != null && profile != null) firestoreRepo.updateProfileCard(profile.caption, picture)
+        }
+        _snackbar.emit(if (isVietnamese) "Đã đổi avatar!" else "Avatar equipped!")
+    }
 
     val friendRequests: StateFlow<List<FriendRequest>> = _firebaseUser
         .flatMapLatest { user ->
@@ -295,14 +353,8 @@ class LarpChessViewModel(
         }
     }
 
-    fun hasPersonalPremium(): Boolean = cloudProfile.value?.hasActivePremium() == true
-
-    fun isGlobalTrialActive(): Boolean = globalTrial.value?.isActive() == true
-
-    /** Active Pro access via redeemed personal code, active Admin global Free Trial, or Admin role. */
-    fun hasActivePremium(): Boolean = hasPersonalPremium() || isGlobalTrialActive() || isAdmin()
-
-    fun effectiveStylePack(): LarpStylePack = preferences.value.effectiveStylePack(hasActivePremium())
+    /** Only used to keep the badge stored by earlier versions; it no longer unlocks anything. */
+    private fun hasPersonalPremium(): Boolean = cloudProfile.value?.hasActivePremium() == true
 
     fun activeDisplayName(): String {
         val cp = cloudProfile.value
@@ -346,7 +398,7 @@ class LarpChessViewModel(
             _showSkillTierDialog.value = false
             prefsRepo.saveGuestSkillTier(tier.key, tier.startingElo)
             if (_firebaseUser.value != null) {
-                val res = firestoreRepo.saveStartingSkillTier(tier, activeDisplayName(), hasPersonalPremium() || isGlobalTrialActive())
+                val res = firestoreRepo.saveStartingSkillTier(tier, activeDisplayName(), hasPersonalPremium())
                 res.onFailure {
                     _snackbar.emit(it.localizedMessage ?: "Failed to save starting Elo")
                 }
@@ -398,14 +450,8 @@ class LarpChessViewModel(
     }
 
     fun importCustomMoveSound(uri: Uri) = viewModelScope.launch {
-        if (!hasActivePremium()) {
-            _snackbar.emit(
-                if (preferences.value.language == AppLanguage.VIETNAMESE) {
-                    "Âm thanh tùy chỉnh cần Larp Premium hoặc Free Trial!"
-                } else {
-                    "Custom sounds require Larp Premium or an active Free Trial!"
-                }
-            )
+        if (!owns(Shop.CUSTOM_SOUND_ID)) {
+            _snackbar.emit(if (isVietnamese) "Mua mục Âm thanh riêng trong Shop trước nhé." else "Unlock Custom Sounds in the Shop first.")
             return@launch
         }
         val res = CustomMediaStorage.copyAudioFromUri(getApplication(), uri, "custom_move")
@@ -423,14 +469,8 @@ class LarpChessViewModel(
     }
 
     fun importCustomWinSound(uri: Uri) = viewModelScope.launch {
-        if (!hasActivePremium()) {
-            _snackbar.emit(
-                if (preferences.value.language == AppLanguage.VIETNAMESE) {
-                    "Âm thanh tùy chỉnh cần Larp Premium hoặc Free Trial!"
-                } else {
-                    "Custom sounds require Larp Premium or an active Free Trial!"
-                }
-            )
+        if (!owns(Shop.CUSTOM_SOUND_ID)) {
+            _snackbar.emit(if (isVietnamese) "Mua mục Âm thanh riêng trong Shop trước nhé." else "Unlock Custom Sounds in the Shop first.")
             return@launch
         }
         val res = CustomMediaStorage.copyAudioFromUri(getApplication(), uri, "custom_win")
@@ -488,24 +528,24 @@ class LarpChessViewModel(
     }
 
     fun setBoardTheme(theme: BoardTheme) = viewModelScope.launch {
-        if (theme.proOnly && !hasActivePremium() && !isAdmin()) {
-            _snackbar.emit(if (preferences.value.language == AppLanguage.VIETNAMESE) "Cần mã Larp Premium để mở khóa!" else "Redeem an Admin Premium code to unlock!")
+        if (theme.proOnly && !owns(Shop.boardId(theme))) {
+            _snackbar.emit(if (isVietnamese) "Mua trong Shop để mở khóa!" else "Buy it in the Shop to unlock!")
             return@launch
         }
         prefsRepo.setBoardTheme(theme)
     }
 
     fun setPieceStyle(style: PieceStyle) = viewModelScope.launch {
-        if (style.proOnly && !hasActivePremium() && !isAdmin()) {
-            _snackbar.emit(if (preferences.value.language == AppLanguage.VIETNAMESE) "Cần mã Larp Premium để mở khóa!" else "Redeem an Admin Premium code to unlock!")
+        if (style.proOnly && !owns(Shop.pieceId(style))) {
+            _snackbar.emit(if (isVietnamese) "Mua trong Shop để mở khóa!" else "Buy it in the Shop to unlock!")
             return@launch
         }
         prefsRepo.setPieceStyle(style)
     }
 
     fun setWallpaper(theme: WallpaperTheme) = viewModelScope.launch {
-        if (theme.proOnly && !hasActivePremium() && !isAdmin()) {
-            _snackbar.emit(if (preferences.value.language == AppLanguage.VIETNAMESE) "Cần mã Larp Premium để mở khóa!" else "Redeem an Admin Premium code to unlock!")
+        if (theme.proOnly && !owns(Shop.wallpaperId(theme))) {
+            _snackbar.emit(if (isVietnamese) "Mua trong Shop để mở khóa!" else "Buy it in the Shop to unlock!")
             return@launch
         }
         prefsRepo.setWallpaper(theme)
@@ -650,6 +690,9 @@ class LarpChessViewModel(
                 firestoreRepo.saveGame(saved)
             }
 
+            val plies = movesSan.split(" ").count { it.isNotBlank() }
+            if (vsAi && !ladder) grant(Rewards.practice(outcomeForUser, plies))
+
             if (vsAi && ladder) {
                 val bot = BotCatalog.findBot(botId)
                 val prefs = preferences.value
@@ -682,6 +725,8 @@ class LarpChessViewModel(
                 }
                 val prevStreak = cp?.currentWinStreak?.toInt() ?: prefs.guestWinStreak
                 val newStreak = if (outcomeForUser == 1) prevStreak + 1 else 0
+                val firstWin = botId !in prefs.ladderWinsOf(_firebaseUser.value?.uid)
+                grant(Rewards.ladder(outcomeForUser, bot.elo, newStreak, firstWin, plies))
                 val newBest = maxOf(cp?.bestWinStreak?.toInt() ?: prefs.guestBestWinStreak, newStreak)
                 val newPeak = maxOf(cp?.peakRapid?.toInt() ?: prefs.guestPeakRapid, outcome.newElo)
 
@@ -701,7 +746,7 @@ class LarpChessViewModel(
                         newWinStreak = newStreak,
                         newBestStreak = newBest,
                         peakRapid = newPeak,
-                        hasPro = hasPersonalPremium() || isGlobalTrialActive(),
+                        hasPro = hasPersonalPremium(),
                         username = activeDisplayName()
                     )
                 }
@@ -768,9 +813,11 @@ class LarpChessViewModel(
                 newWinStreak = newStreak,
                 newBestStreak = newBest,
                 peakRapid = newPeak,
-                hasPro = hasPersonalPremium() || isGlobalTrialActive(),
+                hasPro = hasPersonalPremium(),
                 username = activeDisplayName()
             )
+            val plies = match.movesUci.split(" ").count { it.isNotBlank() }
+            grant(Rewards.online(if (didWin) 1 else if (didDraw) 0 else -1, newStreak, plies))
             onSettled(outcome)
         }
     }
@@ -800,6 +847,7 @@ class LarpChessViewModel(
                 val level = EloRanks.forElo(elo).level
                 val previous = prefsRepo.swapSeenRank(owner, level)
                 if (previous != null && level > previous) _rankUpElo.value = elo
+                prefsRepo.updateWallet(owner) { it.reachRank(level) }
             }
         }
     }
@@ -819,7 +867,7 @@ class LarpChessViewModel(
                     winsDelta = 0L,
                     lossesDelta = 0L,
                     drawsDelta = 0L,
-                    hasPro = hasPersonalPremium() || isGlobalTrialActive(),
+                    hasPro = hasPersonalPremium(),
                     username = activeDisplayName()
                 )
             }

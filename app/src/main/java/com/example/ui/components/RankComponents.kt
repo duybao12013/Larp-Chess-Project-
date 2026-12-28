@@ -47,7 +47,6 @@ import androidx.compose.ui.unit.sp
 import com.example.chess.EloRatingSystem
 import com.example.chess.RankBadgeInfo
 import com.example.chess.StartingSkillTier
-import com.example.data.GlobalTrialConfig
 import com.example.ui.theme.BrilliantTeal
 import com.example.ui.theme.ChampGold
 import com.example.ui.theme.ElectricBlue
@@ -140,57 +139,6 @@ fun PlayerRankBadges(
                     fontWeight = FontWeight.ExtraBold,
                     color = NeonGreen,
                     modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
-                )
-            }
-        }
-    }
-}
-
-@Composable
-fun GlobalTrialBanner(
-    trial: GlobalTrialConfig,
-    isVi: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    if (!trial.isActive()) return
-    val remaining = trial.remainingLabel(isVi)
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(Brush.horizontalGradient(listOf(Color(0xFF2B1C47), Color(0xFF473712))))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 12.dp)
-            .testTag("global_trial_banner")
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Icon(Icons.Rounded.WorkspacePremium, contentDescription = null, tint = ChampGold, modifier = Modifier.size(28.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = trial.label.ifBlank {
-                        if (isVi) "Dùng thử Premium miễn phí đang mở!" else "Free Trial Premium Event Active!"
-                    },
-                    color = Color.White,
-                    fontWeight = FontWeight.ExtraBold,
-                    fontSize = 14.sp
-                )
-                Text(
-                    text = if (isVi) "Mọi người dùng được mở khóa Gói phong cách & Pro • $remaining"
-                    else "All Style Packs, Custom Sounds & Pro unlocked • $remaining",
-                    color = ChampGold,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
-            Surface(shape = RoundedCornerShape(8.dp), color = ChampGold.copy(alpha = 0.24f)) {
-                Text(
-                    text = "TRIAL",
-                    fontFamily = JetBrainsMonoFamily,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = ChampGold,
-                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
                 )
             }
         }

@@ -57,11 +57,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.AppPreferences
-import com.example.data.GlobalTrialConfig
 import com.example.data.UserProfile
 import com.example.ui.LarpStrings
 import com.example.ui.components.CustomOrDefaultLogo
-import com.example.ui.components.GlobalTrialBanner
 import com.example.ui.components.PlayerRankBadges
 
 private val AlienBg = Color(0xFF0A0614)
@@ -79,7 +77,6 @@ internal fun WittyAlienHomeScreen(
     strings: LarpStrings,
     prefs: AppPreferences,
     cloudProfile: UserProfile?,
-    globalTrial: GlobalTrialConfig?,
     isSignedIn: Boolean,
     isAdmin: Boolean,
     onPlayNow: () -> Unit,
@@ -190,19 +187,6 @@ internal fun WittyAlienHomeScreen(
                         .align(Alignment.BottomCenter)
                         .background(Brush.verticalGradient(listOf(Color.Transparent, AlienBg)))
                 )
-            }
-        }
-
-        // Global Free Trial Banner (when active)
-        if (globalTrial != null && globalTrial.isActive()) {
-            item {
-                Box(modifier = Modifier.padding(horizontal = 16.dp)) {
-                    GlobalTrialBanner(
-                        trial = globalTrial,
-                        isVi = strings.isVi,
-                        onClick = onOpenStore
-                    )
-                }
             }
         }
 

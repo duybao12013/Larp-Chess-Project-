@@ -106,39 +106,6 @@ data class UserProfile(
 
 @Keep
 @IgnoreExtraProperties
-data class GlobalTrialConfig(
-    @DocumentId val docId: String = "globalTrial",
-    val trialUntilMillis: Long = 0L,
-    val label: String = "",
-    val durationDays: Long = 0L,
-    val startedByUid: String = "",
-    @ServerTimestamp val updatedAt: Timestamp? = null
-) {
-    fun isActive(): Boolean = trialUntilMillis > System.currentTimeMillis()
-    fun isIndefinite(): Boolean = trialUntilMillis >= 4_000_000_000_000L
-    fun daysRemaining(): Int {
-        val diff = trialUntilMillis - System.currentTimeMillis()
-        if (diff <= 0L) return 0
-        return ((diff + 86_399_999L) / 86_400_000L).toInt()
-    }
-    fun remainingLabel(isVi: Boolean): String {
-        if (!isActive()) return if (isVi) "Đã tắt" else "Off"
-        if (isIndefinite()) return if (isVi) "Mở cho đến khi tắt" else "Open until turned off"
-        val diffMs = (trialUntilMillis - System.currentTimeMillis()).coerceAtLeast(0L)
-        val totalMins = (diffMs + 59_999L) / 60_000L
-        val days = totalMins / 1440L
-        val hours = (totalMins % 1440L) / 60L
-        val mins = totalMins % 60L
-        return when {
-            days > 0L -> if (isVi) "Còn ${days} ngày ${hours}g" else "${days}d ${hours}h left"
-            hours > 0L -> if (isVi) "Còn ${hours}g ${mins}p" else "${hours}h ${mins}m left"
-            else -> if (isVi) "Còn ${mins}p" else "${mins}m left"
-        }
-    }
-}
-
-@Keep
-@IgnoreExtraProperties
 data class PublicProfile(
     @DocumentId val docId: String = "",
     val userId: String = "",
@@ -210,33 +177,6 @@ data class OnlineMatch(
     val blackIsAdmin: Boolean = false,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
-)
-
-@Keep
-@IgnoreExtraProperties
-data class PremiumCode(
-    @DocumentId val docId: String = "",
-    val code: String = "",
-    val durationDays: Long = 30L,
-    val maxUses: Long = 1L,
-    val usedCount: Long = 0L,
-    val note: String = "",
-    val revoked: Boolean = false,
-    val createdByUid: String = "",
-    @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null
-) {
-    fun remainingUses(): Long = (maxUses - usedCount).coerceAtLeast(0L)
-}
-
-@Keep
-@IgnoreExtraProperties
-data class CodeRedemption(
-    @DocumentId val docId: String = "",
-    val codeId: String = "",
-    val userId: String = "",
-    val durationDays: Long = 0L,
-    @ServerTimestamp val createdAt: Timestamp? = null
 )
 
 fun friendPairIdFor(uidA: String, uidB: String): String =

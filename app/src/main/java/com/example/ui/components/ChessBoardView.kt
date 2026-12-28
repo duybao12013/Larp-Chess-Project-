@@ -1,6 +1,10 @@
 package com.example.ui.components
 
 import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -99,7 +103,10 @@ fun ChessBoardView(
     onSquareClick: (Square) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    val palette = boardTheme.colors()
+    val starBoard = activeStylePack == LarpStylePack.LE_QUANG_LIEM
+    val palette = boardTheme.colors().let {
+        if (starBoard) it.copy(light = Color(0xFFF2E4D0), dark = Color(0xFFB3161D)) else it
+    }
     val inCheckKingSq = if (ChessEngine.isInCheck(state, state.turn)) {
         ChessEngine.findKing(state, state.turn)
     } else null
@@ -115,7 +122,13 @@ fun ChessBoardView(
     ) {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val sqSize = maxWidth / 8
-            Column(modifier = Modifier.fillMaxSize()) {
+            Column(
+                modifier = Modifier.fillMaxSize().drawWithContent {
+                    drawContent()
+                    // Faint enough to leave pieces and highlights readable.
+                    if (starBoard) drawStar(center, size.minDimension * 0.24f, Color(0x66FFD24A))
+                }
+            ) {
                 for (displayRow in 0..7) {
                     Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
                         for (displayCol in 0..7) {
@@ -318,6 +331,19 @@ fun MiniBoardPreview(
             }
         }
     }
+}
+
+private fun DrawScope.drawStar(center: Offset, radius: Float, color: Color) {
+    val path = Path()
+    for (i in 0 until 10) {
+        val r = if (i % 2 == 0) radius else radius * 0.42f
+        val a = Math.toRadians(-90.0 + i * 36.0)
+        val x = center.x + r * kotlin.math.cos(a).toFloat()
+        val y = center.y + r * kotlin.math.sin(a).toFloat()
+        if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+    }
+    path.close()
+    drawPath(path, color)
 }
 
 private fun packSpriteRes(pack: LarpStylePack, piece: ChessPiece): Int? {

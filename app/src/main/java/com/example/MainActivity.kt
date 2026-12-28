@@ -1,5 +1,19 @@
 package com.example
 
+import androidx.compose.material.icons.outlined.ShoppingCart
+import androidx.compose.material.icons.rounded.ShoppingCart
+import com.example.ui.screens.SHOP_EARN
+import com.example.ui.screens.SHOP_EFFECTS
+import com.example.ui.screens.SHOP_AVATARS
+import com.example.ui.screens.SHOP_PACKS
+import com.example.ui.screens.SeasonMenuActions
+import com.example.ui.screens.SeasonMenuStats
+import com.example.ui.screens.SeasonMenuScreen
+import com.example.ui.screens.ShopActions
+import com.example.ui.screens.ShopScreen
+import com.example.ui.screens.AvatarScreen
+import com.example.data.Shop
+import com.example.chess.BotCatalog
 import android.os.Bundle
 import com.example.ui.components.RankUpOverlay
 import androidx.compose.runtime.produceState
@@ -17,12 +31,10 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.SmartToy
-import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Menu
@@ -79,7 +91,6 @@ import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.SocialScreen
 import com.example.ui.screens.StartupErrorScreen
 import com.example.ui.screens.StatsScreen
-import com.example.ui.screens.StoreScreen
 import com.example.ui.screens.StylePackScreen
 import com.example.ui.screens.UsernameDialog
 import com.example.ui.stringsFor
@@ -202,11 +213,10 @@ fun LarpChessApp(vm: LarpChessViewModel = viewModel()) {
     val myMatches by vm.myMatches.collectAsStateWithLifecycle()
     val friendRequests by vm.friendRequests.collectAsStateWithLifecycle()
     val friendships by vm.friendships.collectAsStateWithLifecycle()
-    val adminCodes by vm.adminCodes.collectAsStateWithLifecycle()
+    val wallet by vm.wallet.collectAsStateWithLifecycle()
     val showAuthSheet by vm.showAuthSheet.collectAsStateWithLifecycle()
     val showUsernameDialog by vm.showUsernameDialog.collectAsStateWithLifecycle()
     val showSkillTierDialog by vm.showSkillTierDialog.collectAsStateWithLifecycle()
-    val globalTrial by vm.globalTrial.collectAsStateWithLifecycle()
     val localAdminUnlocked by vm.localAdminUnlocked.collectAsStateWithLifecycle()
     val isCloudAdmin by vm.isCloudAdminState.collectAsStateWithLifecycle()
 
@@ -216,6 +226,7 @@ fun LarpChessApp(vm: LarpChessViewModel = viewModel()) {
 
     var route by remember { mutableStateOf<AppRoute>(AppRoute.Home) }
     var socialTab by remember { mutableStateOf(0) }
+    var shopTab by remember { mutableStateOf(SHOP_PACKS) }
     val rankUpElo by vm.rankUpElo.collectAsStateWithLifecycle()
 
     DisposableEffect(Unit) {
@@ -234,16 +245,21 @@ fun LarpChessApp(vm: LarpChessViewModel = viewModel()) {
 
     val isSignedIn = firebaseUser != null
     val isAdmin = isCloudAdmin || localAdminUnlocked
-    val hasPersonalPro = cloudProfile?.hasActivePremium() == true
-    val trialActive = globalTrial?.isActive() == true
-    val hasPremiumAccess = hasPersonalPro || trialActive || isAdmin
-    val effectivePack = prefs.effectiveStylePack(hasPremiumAccess)
+    // Admin accounts own everything; everyone else only what they bought in the shop.
+    val ownsAll = isAdmin
+    val shown = prefs.gated(wallet, ownsAll)
+    val effectivePack = shown.activeStylePack
+    val ownsCustomSounds = ownsAll || wallet.owns(Shop.CUSTOM_SOUND_ID)
+    fun openShop(tab: Int) {
+        shopTab = tab
+        route = AppRoute.Store
+    }
     val myElo = cloudProfile?.rapidRating?.toInt() ?: prefs.guestRapid
     val myTitle = cloudProfile?.rankTitle ?: ""
 
-    LarpChessTheme(darkTheme = prefs.darkMode, accent = prefs.accentPalette) {
+    LarpChessTheme(darkTheme = shown.darkMode, accent = shown.accentPalette) {
         val accent = MaterialTheme.colorScheme.primary
-        val bgBrush = when (prefs.wallpaperTheme) {
+        val bgBrush = when (shown.wallpaperTheme) {
             WallpaperTheme.EMERALD_MESH -> Brush.verticalGradient(
                 listOf(
                     if (prefs.darkMode) Color(0xFF0A140C) else MaterialTheme.colorScheme.background,
@@ -270,6 +286,7 @@ fun LarpChessApp(vm: LarpChessViewModel = viewModel()) {
 
         val showNavChrome = route is AppRoute.Home ||
             route is AppRoute.PlayHub ||
+            route is AppRoute.Store ||
             route is AppRoute.Stats ||
             route is AppRoute.Social ||
             route is AppRoute.Settings
@@ -277,13 +294,13 @@ fun LarpChessApp(vm: LarpChessViewModel = viewModel()) {
         val navTabs = listOf(
             Triple(AppRoute.Home, strings.navHome, Icons.Rounded.Home to Icons.Outlined.Home),
             Triple(AppRoute.PlayHub, strings.navPlay, Icons.Rounded.SmartToy to Icons.Outlined.SmartToy),
-            Triple(AppRoute.Stats, strings.navStats, Icons.Rounded.BarChart to Icons.Outlined.BarChart),
+            Triple(AppRoute.Store, "Shop", Icons.Rounded.ShoppingCart to Icons.Outlined.ShoppingCart),
             Triple(AppRoute.Social, strings.navSocial, Icons.Rounded.Group to Icons.Outlined.Group),
             Triple(AppRoute.Settings, strings.navMore, Icons.Rounded.Menu to Icons.Outlined.Menu)
         )
 
         val creatorNavSpec = com.example.ui.screens.creatorHomeSpecFor(effectivePack)
-        val isWittyCosmic = effectivePack == LarpStylePack.WITTY_ALIEN && prefs.darkMode
+        val isWittyCosmic = effectivePack == LarpStylePack.WITTY_ALIEN && shown.darkMode
         val navContainerColor = when {
             creatorNavSpec != null -> creatorNavSpec.navBg
             isWittyCosmic -> Color(0xFF0A0618)
@@ -318,6 +335,7 @@ fun LarpChessApp(vm: LarpChessViewModel = viewModel()) {
                                     selected = selected,
                                     onClick = {
                                         vm.feedback.playEffect(com.example.ui.SfxType.CLICK, prefs.soundEnabled)
+                                        if (dest == AppRoute.Store) shopTab = SHOP_PACKS
                                         route = dest
                                     },
                                     icon = {
@@ -382,20 +400,63 @@ fun LarpChessApp(vm: LarpChessViewModel = viewModel()) {
 
                     androidx.compose.foundation.layout.Box(modifier = Modifier.weight(1f).fillMaxSize()) {
                     when (val r = route) {
-                        AppRoute.Home -> HomeScreen(
+                        AppRoute.Home -> if (effectivePack == LarpStylePack.NONE || effectivePack == LarpStylePack.LE_QUANG_LIEM) {
+                            val signedIn = isSignedIn
+                            val tierChosen = cloudProfile?.startingTierChosen ?: prefs.guestSkillTier.isNotBlank()
+                            val wins = cloudProfile?.wins?.toInt() ?: prefs.localWins
+                            val losses = cloudProfile?.losses?.toInt() ?: prefs.localLosses
+                            val draws = cloudProfile?.draws?.toInt() ?: prefs.localDraws
+                            val today = System.currentTimeMillis().let { (it + java.util.TimeZone.getDefault().getOffset(it)) / 86_400_000L }
+                            SeasonMenuScreen(
+                                isVi = strings.isVi,
+                                name = vm.activeDisplayName(),
+                                avatarRes = BotCatalog.findAvatarRes(shown.selectedAvatarId),
+                                signedIn = signedIn,
+                                elo = myElo,
+                                stats = SeasonMenuStats(wins, wins + losses + draws, cloudProfile?.currentWinStreak?.toInt() ?: prefs.guestWinStreak),
+                                wallet = wallet,
+                                dailyReady = wallet.canClaimDaily(today),
+                                liemTheme = effectivePack == LarpStylePack.LE_QUANG_LIEM,
+                                actions = SeasonMenuActions(
+                                    onPlay = { route = AppRoute.PlayHub },
+                                    onLadder = { route = AppRoute.Ladder },
+                                    onShop = { openShop(SHOP_PACKS) },
+                                    onCurrency = { openShop(SHOP_EARN) },
+                                    onEffects = { openShop(SHOP_EFFECTS) },
+                                    onAvatar = { route = AppRoute.Avatars },
+                                    onElo = { route = AppRoute.Stats },
+                                    onPuzzles = { route = AppRoute.Puzzles(0) },
+                                    onLessons = { route = AppRoute.Lessons() },
+                                    onAnalysis = {
+                                        val latest = localGames.firstOrNull()
+                                        if (latest != null && latest.movesSan.isNotBlank()) {
+                                            route = AppRoute.Analysis(
+                                                latest.movesSan.split(" ").filter { it.isNotBlank() },
+                                                latest.whiteName,
+                                                latest.blackName
+                                            )
+                                        } else {
+                                            route = AppRoute.Analysis(ChessContent.sampleReviewMoves, "LarpPlayer", "LarpBot")
+                                        }
+                                    },
+                                    onSettings = { route = AppRoute.Settings },
+                                    onProfile = { if (signedIn) vm.openUsernameDialog() else vm.openAuthSheet() },
+                                    onDaily = { vm.claimDaily() },
+                                    onChooseTier = if (tierChosen) null else ({ vm.openSkillTierDialog() })
+                                ),
+                                onUiSound = { vm.feedback.playEffect(com.example.ui.SfxType.CLICK, prefs.soundEnabled) }
+                            )
+                        } else {
+                            HomeScreen(
                             strings = strings,
-                            prefs = prefs.copy(activeStylePack = effectivePack),
+                            prefs = shown,
                             cloudProfile = cloudProfile,
-                            globalTrial = globalTrial,
                             isSignedIn = isSignedIn,
                             isAdmin = isAdmin,
-                            hasPremiumAccess = hasPremiumAccess,
-                            isGlobalTrialActive = !hasPersonalPro && trialActive,
                             onUiSound = { vm.feedback.playEffect(com.example.ui.SfxType.CLICK, prefs.soundEnabled) },
                             onPlayNow = { route = AppRoute.PlayHub },
                             onSignInClick = { vm.openAuthSheet() },
                             onProfileClick = { vm.openUsernameDialog() },
-                            onChooseSkillTier = { vm.openSkillTierDialog() },
                             onOpenPuzzles = { route = AppRoute.Puzzles(0) },
                             onOpenAnalysis = {
                                 val latest = localGames.firstOrNull()
@@ -410,11 +471,12 @@ fun LarpChessApp(vm: LarpChessViewModel = viewModel()) {
                                 }
                             },
                             onOpenLessons = { route = AppRoute.Lessons() },
-                            onOpenStore = { route = AppRoute.Store },
+                            onOpenStore = { openShop(SHOP_PACKS) },
                             onOpenSearch = { route = AppRoute.Social },
                             onOpenSettings = { route = AppRoute.Settings },
                             onOpenStats = { route = AppRoute.Stats }
                         )
+                        }
 
                         AppRoute.PlayHub -> PlayHubScreen(
                             strings = strings,
@@ -536,12 +598,12 @@ fun LarpChessApp(vm: LarpChessViewModel = viewModel()) {
 
                         AppRoute.Settings -> SettingsScreen(
                             strings = strings,
-                            prefs = prefs,
+                            prefs = shown,
                             cloudProfile = cloudProfile,
                             isSignedIn = isSignedIn,
                             isAdmin = isAdmin,
-                            hasPremiumAccess = hasPremiumAccess,
-                            isGlobalTrialActive = !hasPersonalPro && trialActive,
+                            hasPremiumAccess = ownsCustomSounds,
+                            ownsPack = { ownsAll || wallet.ownsPack(it) },
                             onBack = { route = AppRoute.Home },
                             onSignIn = { vm.openAuthSheet() },
                             onSignOut = {
@@ -550,7 +612,7 @@ fun LarpChessApp(vm: LarpChessViewModel = viewModel()) {
                                     vm.postMessage(if (strings.isVi) "Đã đăng xuất" else "Signed out")
                                 }
                             },
-                            onOpenStore = { route = AppRoute.Store },
+                            onOpenStore = { openShop(SHOP_PACKS) },
                             onOpenProfile = { vm.openUsernameDialog() },
                             onOpenStats = { route = AppRoute.Stats },
                             onOpenAdmin = { route = AppRoute.AdminConsole },
@@ -589,7 +651,7 @@ fun LarpChessApp(vm: LarpChessViewModel = viewModel()) {
 
                         is AppRoute.LocalGame -> LocalGameScreen(
                             strings = strings,
-                            prefs = prefs,
+                            prefs = shown,
                             playerName = vm.activeDisplayName(),
                             vsAi = r.vsAi,
                             difficultyIdx = r.difficultyIndex,
@@ -599,7 +661,7 @@ fun LarpChessApp(vm: LarpChessViewModel = viewModel()) {
                             timeControlKey = r.timeControlKey,
                             feedback = vm.feedback,
                             activeStylePack = effectivePack,
-                            allowCustomSounds = hasPremiumAccess,
+                            allowCustomSounds = ownsCustomSounds,
                             onSelectCoachId = { id -> if (r.ladder) vm.setLadderCoach(id) else vm.setSelectedCoachId(id) },
                             onSetCoachEnabled = vm::setCoachEnabled,
                             onBack = { route = if (r.ladder) AppRoute.Ladder else AppRoute.PlayHub },
@@ -635,9 +697,9 @@ fun LarpChessApp(vm: LarpChessViewModel = viewModel()) {
                             matchId = r.matchId,
                             currentUid = firebaseUser?.uid ?: "",
                             strings = strings,
-                            prefs = prefs,
+                            prefs = shown,
                             activeStylePack = effectivePack,
-                            allowCustomSounds = hasPremiumAccess,
+                            allowCustomSounds = ownsCustomSounds,
                             repo = vm.firestoreRepo,
                             feedback = vm.feedback,
                             onMatchFinished = vm::settleOnlineMatchIfNeeded,
@@ -648,7 +710,7 @@ fun LarpChessApp(vm: LarpChessViewModel = viewModel()) {
                         is AppRoute.Puzzles -> PuzzlesScreen(
                             startIndex = r.startIndex,
                             strings = strings,
-                            prefs = prefs,
+                            prefs = shown,
                             feedback = vm.feedback,
                             onSelectCoachId = vm::setSelectedCoachId,
                             onPuzzleSolved = vm::recordPuzzleSolved,
@@ -657,7 +719,7 @@ fun LarpChessApp(vm: LarpChessViewModel = viewModel()) {
 
                         is AppRoute.Lessons -> LessonsScreen(
                             strings = strings,
-                            prefs = prefs,
+                            prefs = shown,
                             feedback = vm.feedback,
                             onSelectCoachId = vm::setSelectedCoachId,
                             onLessonCompleted = vm::recordLessonCompleted,
@@ -669,27 +731,44 @@ fun LarpChessApp(vm: LarpChessViewModel = viewModel()) {
                             whiteName = r.whiteName,
                             blackName = r.blackName,
                             strings = strings,
-                            prefs = prefs,
+                            prefs = shown,
                             activeStylePack = effectivePack,
                             feedback = vm.feedback,
                             onSelectCoachId = vm::setSelectedCoachId,
                             onBack = { route = AppRoute.Home }
                         )
 
-                        AppRoute.Store -> StoreScreen(
-                            strings = strings,
-                            prefs = prefs,
-                            cloudProfile = cloudProfile,
-                            globalTrial = globalTrial,
-                            isSignedIn = isSignedIn,
-                            isAdmin = isAdmin,
-                            repo = vm.firestoreRepo,
-                            onSelectBoard = vm::setBoardTheme,
-                            onSelectPiece = vm::setPieceStyle,
-                            onRequireSignIn = { vm.openAuthSheet() },
-                            onOpenAdmin = { route = AppRoute.AdminConsole },
-                            onShowMessage = vm::postMessage,
-                            onBack = { route = AppRoute.Settings }
+                        AppRoute.Store -> ShopScreen(
+                            isVi = strings.isVi,
+                            prefs = shown,
+                            wallet = wallet,
+                            ownsAll = ownsAll,
+                            initialTab = shopTab,
+                            actions = ShopActions(
+                                onBuy = { vm.buy(it) },
+                                onEquip = { vm.equipAvatar(it) },
+                                onOpenPack = { route = AppRoute.StylePack(it.pack) },
+                                onUseBoard = { vm.setBoardTheme(it) },
+                                onUsePiece = { vm.setPieceStyle(it) },
+                                onUseWallpaper = { vm.setWallpaper(it) },
+                                onOpenSettings = { route = AppRoute.Settings },
+                                onDaily = { vm.claimDaily() },
+                                onPlayLadder = { route = AppRoute.Ladder },
+                                onBack = { route = AppRoute.Home }
+                            )
+                        )
+
+                        AppRoute.Avatars -> AvatarScreen(
+                            isVi = strings.isVi,
+                            wallet = wallet,
+                            ownsAll = ownsAll,
+                            selectedId = shown.selectedAvatarId,
+                            onConfirm = {
+                                vm.equipAvatar(it)
+                                route = AppRoute.Home
+                            },
+                            onMore = { openShop(SHOP_AVATARS) },
+                            onBack = { route = AppRoute.Home }
                         )
 
                         AppRoute.AdminConsole -> AdminConsoleScreen(
@@ -697,8 +776,6 @@ fun LarpChessApp(vm: LarpChessViewModel = viewModel()) {
                             isAdmin = isAdmin,
                             isCloudAdmin = isCloudAdmin,
                             isLocalAdminUnlocked = localAdminUnlocked,
-                            globalTrial = globalTrial,
-                            codes = adminCodes,
                             repo = vm.firestoreRepo,
                             onRequireSignIn = { vm.openAuthSheet() },
                             onLockAdmin = {
@@ -712,9 +789,9 @@ fun LarpChessApp(vm: LarpChessViewModel = viewModel()) {
                         is AppRoute.StylePack -> StylePackScreen(
                             pack = r.pack,
                             strings = strings,
-                            prefs = prefs,
-                            hasAccess = hasPremiumAccess,
-                            isGlobalTrialActive = !hasPersonalPro && trialActive,
+                            prefs = shown,
+                            hasAccess = ownsAll || wallet.ownsPack(r.pack),
+                            price = Shop.packOf(r.pack)?.item?.priceNow() ?: 0,
                             feedback = vm.feedback,
                             onTogglePack = { enable ->
                                 vm.feedback.playEffect(
@@ -723,14 +800,14 @@ fun LarpChessApp(vm: LarpChessViewModel = viewModel()) {
                                 )
                                 vm.setActiveStylePack(if (enable) r.pack else com.example.data.LarpStylePack.NONE)
                             },
-                            onRequirePremium = { route = AppRoute.Store },
+                            onBuy = { Shop.packOf(r.pack)?.let { vm.buy(it.item) } },
                             onUpdateMenu = { vm.updatePackOption(r.pack, menu = it) },
                             onUpdatePiece = { vm.updatePackOption(r.pack, piece = it) },
                             onUpdateBoard = { vm.updatePackOption(r.pack, board = it) },
                             onUpdateBg = { vm.updatePackOption(r.pack, bg = it) },
                             onUpdateSound = { vm.updatePackOption(r.pack, sound = it) },
                             onResetPack = { vm.resetPack(r.pack) },
-                            onBack = { route = AppRoute.Settings }
+                            onBack = { openShop(SHOP_PACKS) }
                         )
                     }
                     }

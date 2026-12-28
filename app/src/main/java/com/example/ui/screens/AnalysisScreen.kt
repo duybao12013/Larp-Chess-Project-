@@ -205,6 +205,7 @@ fun AnalysisScreen(
                 LarpStylePack.LEVY_ROZMAN -> to to "Tricky?"
                 LarpStylePack.HIKARU_NAKAMURA -> to to "!!"
                 LarpStylePack.MAGNUS_CARLSEN -> to to "!"
+                LarpStylePack.LE_QUANG_LIEM -> to to "★"
                 LarpStylePack.NONE -> null
             }
         }
@@ -214,6 +215,7 @@ fun AnalysisScreen(
             LarpStylePack.LEVY_ROZMAN -> Color(0xFFF4C430)
             LarpStylePack.HIKARU_NAKAMURA -> Color(0xFFA855F7)
             LarpStylePack.MAGNUS_CARLSEN -> Color(0xFFE8B949)
+            LarpStylePack.LE_QUANG_LIEM -> Color(0xFFD71920)
             LarpStylePack.NONE -> null
         }
 
@@ -223,7 +225,7 @@ fun AnalysisScreen(
             LarpStylePack.BOBBY_FISCHER -> prefs.fischerPieceStyle
             LarpStylePack.HIKARU_NAKAMURA -> prefs.hikaruPieceStyle
             LarpStylePack.MAGNUS_CARLSEN -> prefs.magnusPieceStyle
-            LarpStylePack.NONE -> 0
+            LarpStylePack.LE_QUANG_LIEM, LarpStylePack.NONE -> 0
         }
 
         ChessBoardView(
@@ -246,9 +248,9 @@ fun AnalysisScreen(
             LarpStylePack.LEVY_ROZMAN -> CoachMood.TRICKY
             LarpStylePack.HIKARU_NAKAMURA -> CoachMood.BRILLIANT
             LarpStylePack.MAGNUS_CARLSEN -> CoachMood.HAPPY
-            LarpStylePack.NONE -> evalMove?.let { BotCatalog.moodForClassification(it.classification) } ?: CoachMood.NEUTRAL
+            LarpStylePack.LE_QUANG_LIEM, LarpStylePack.NONE -> evalMove?.let { BotCatalog.moodForClassification(it.classification) } ?: CoachMood.NEUTRAL
         }
-        val coachMsg = if (activeStylePack != LarpStylePack.NONE) {
+        val coachMsg = if (activeStylePack != LarpStylePack.NONE && activeStylePack != LarpStylePack.LE_QUANG_LIEM) {
             BotCatalog.coachLineFor(coach, mood, strings.isVi)
         } else if (evalMove != null) {
             val base = BotCatalog.coachLineFor(coach, mood, strings.isVi, evalMove.bestMoveSan)

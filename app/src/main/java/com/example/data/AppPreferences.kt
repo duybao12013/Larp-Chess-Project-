@@ -58,7 +58,8 @@ enum class LarpStylePack(
     BOBBY_FISCHER("bobby_fischer", "Bobby Fischer Mode", "Chế độ Bobby Fischer", "bobby_fischer"),
     LEVY_ROZMAN("levy_rozman", "Levy Rozman Mode", "Chế độ Levy Rozman", "levy_rozman"),
     HIKARU_NAKAMURA("hikaru_nakamura", "Hikaru Style", "Chế độ Hikaru", "hikaru"),
-    MAGNUS_CARLSEN("magnus_carlsen", "Magnus Carlsen Style", "Chế độ Magnus Carlsen", "magnus_carlsen")
+    MAGNUS_CARLSEN("magnus_carlsen", "Magnus Carlsen Style", "Chế độ Magnus Carlsen", "magnus_carlsen"),
+    LE_QUANG_LIEM("le_quang_liem", "Lê Quang Liêm Pack", "Gói Lê Quang Liêm", "le_quang_liem")
 }
 
 data class AppPreferences(
@@ -134,9 +135,20 @@ data class AppPreferences(
     val guestBestWinStreak: Int = 0,
     val guestLastEloDelta: Int = 0
 ) {
-    /** Style packs need Pro (code, admin trial or admin). The choice is kept for when Pro returns. */
-    fun effectiveStylePack(hasPremiumAccess: Boolean): LarpStylePack =
-        if (hasPremiumAccess) activeStylePack else LarpStylePack.NONE
+    /** Everything sold in the shop falls back to the free default until it is owned. */
+    fun gated(wallet: Wallet, ownsAll: Boolean): AppPreferences {
+        fun owns(id: String) = ownsAll || wallet.owns(id)
+        val avatar = Shop.avatarById(selectedAvatarId)
+        return copy(
+            activeStylePack = if (ownsAll || wallet.ownsPack(activeStylePack)) activeStylePack else LarpStylePack.NONE,
+            boardTheme = if (!boardTheme.proOnly || owns(Shop.boardId(boardTheme))) boardTheme else BoardTheme.CLASSIC,
+            pieceStyle = if (!pieceStyle.proOnly || owns(Shop.pieceId(pieceStyle))) pieceStyle else PieceStyle.CLASSIC,
+            wallpaperTheme = if (!wallpaperTheme.proOnly || owns(Shop.wallpaperId(wallpaperTheme))) wallpaperTheme else WallpaperTheme.EMERALD_MESH,
+            selectedAvatarId = if (avatar == null || ownsAll || wallet.ownsAvatar(avatar)) selectedAvatarId else "",
+            customMoveSoundPath = if (owns(Shop.CUSTOM_SOUND_ID)) customMoveSoundPath else "",
+            customWinSoundPath = if (owns(Shop.CUSTOM_SOUND_ID)) customWinSoundPath else ""
+        )
+    }
 
     fun isPackSoundOn(pack: LarpStylePack): Boolean = when (pack) {
         LarpStylePack.WITTY_ALIEN -> wittySoundEnabled
@@ -144,7 +156,7 @@ data class AppPreferences(
         LarpStylePack.LEVY_ROZMAN -> levySoundEnabled
         LarpStylePack.HIKARU_NAKAMURA -> hikaruSoundEnabled
         LarpStylePack.MAGNUS_CARLSEN -> magnusSoundEnabled
-        LarpStylePack.NONE -> soundEnabled
+        LarpStylePack.LE_QUANG_LIEM, LarpStylePack.NONE -> soundEnabled
     }
 }
 
@@ -364,7 +376,7 @@ class PreferencesRepository(private val context: Context) {
                 bg?.let { p[Keys.MAGNUS_BG] = it }
                 sound?.let { p[Keys.MAGNUS_SOUND] = it }
             }
-            LarpStylePack.NONE -> Unit
+            LarpStylePack.LE_QUANG_LIEM, LarpStylePack.NONE -> Unit
         }
     }
 
@@ -389,7 +401,7 @@ class PreferencesRepository(private val context: Context) {
             LarpStylePack.MAGNUS_CARLSEN -> {
                 p[Keys.MAGNUS_MENU] = 0; p[Keys.MAGNUS_PIECE] = 0; p[Keys.MAGNUS_BOARD] = 0; p[Keys.MAGNUS_BG] = 0; p[Keys.MAGNUS_SOUND] = false
             }
-            LarpStylePack.NONE -> Unit
+            LarpStylePack.LE_QUANG_LIEM, LarpStylePack.NONE -> Unit
         }
     }
 
@@ -433,6 +445,43 @@ class PreferencesRepository(private val context: Context) {
         context.dataStore.edit { p ->
             p[Keys.COMPLETED_LESSONS] = (p[Keys.COMPLETED_LESSONS] ?: emptySet()) + lessonId
         }
+    }
+
+    private fun walletKeys(owner: String) = listOf(
+        intPreferencesKey("coins_$owner"), intPreferencesKey("diamonds_$owner"), intPreferencesKey("xp_$owner"),
+        intPreferencesKey("best_rank_$owner")
+    )
+
+    private fun readWallet(p: androidx.datastore.preferences.core.Preferences, owner: String): Wallet {
+        val (coins, diamonds, xp, rank) = walletKeys(owner)
+        return Wallet(
+            coins = p[coins] ?: 0,
+            diamonds = p[diamonds] ?: 0,
+            xp = p[xp] ?: 0,
+            owned = p[stringSetPreferencesKey("owned_$owner")] ?: emptySet(),
+            lastDailyDay = p[longPreferencesKey("daily_$owner")] ?: 0L,
+            bestRank = p[rank] ?: 0
+        )
+    }
+
+    fun walletFlow(owner: String): Flow<Wallet> = context.dataStore.data.map { readWallet(it, owner) }
+
+    /** Atomically changes [owner]'s wallet. Returns the old and new value, or null if nothing changed. */
+    suspend fun updateWallet(owner: String, change: (Wallet) -> Wallet?): Pair<Wallet, Wallet>? {
+        var result: Pair<Wallet, Wallet>? = null
+        context.dataStore.edit { p ->
+            val before = readWallet(p, owner)
+            val after = change(before) ?: return@edit
+            val (coins, diamonds, xp, rank) = walletKeys(owner)
+            p[coins] = after.coins
+            p[diamonds] = after.diamonds
+            p[xp] = after.xp
+            p[rank] = after.bestRank
+            p[stringSetPreferencesKey("owned_$owner")] = after.owned
+            p[longPreferencesKey("daily_$owner")] = after.lastDailyDay
+            result = before to after
+        }
+        return result
     }
 
     suspend fun setLadderCoachId(id: String) = context.dataStore.edit { p -> p[Keys.LADDER_COACH] = id }

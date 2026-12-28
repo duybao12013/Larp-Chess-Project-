@@ -392,7 +392,7 @@ fun OnlineGameScreen(
             LarpStylePack.BOBBY_FISCHER -> prefs.fischerPieceStyle
             LarpStylePack.HIKARU_NAKAMURA -> prefs.hikaruPieceStyle
             LarpStylePack.MAGNUS_CARLSEN -> prefs.magnusPieceStyle
-            LarpStylePack.NONE -> 0
+            LarpStylePack.LE_QUANG_LIEM, LarpStylePack.NONE -> 0
         }
         ChessBoardView(
             state = state,
