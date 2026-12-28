@@ -600,7 +600,7 @@ fun LarpChessApp(vm: LarpChessViewModel = viewModel()) {
                             feedback = vm.feedback,
                             activeStylePack = effectivePack,
                             allowCustomSounds = hasPremiumAccess,
-                            onSelectCoachId = if (r.ladder) vm::setLadderCoach else vm::setSelectedCoachId,
+                            onSelectCoachId = { id -> if (r.ladder) vm.setLadderCoach(id) else vm.setSelectedCoachId(id) },
                             onSetCoachEnabled = vm::setCoachEnabled,
                             onBack = { route = if (r.ladder) AppRoute.Ladder else AppRoute.PlayHub },
                             isLadder = r.ladder,
