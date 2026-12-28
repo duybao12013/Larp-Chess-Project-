@@ -36,11 +36,14 @@ class StartupCrashProbeTest {
             LarpChessApp()
         }
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("home_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("season_menu").assertIsDisplayed()
+        composeRule.onNodeWithTag("nav_store").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("shop_screen").assertIsDisplayed()
         composeRule.onNodeWithTag("nav_playhub").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("nav_settings").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("home_screen").assertDoesNotExist()
+        composeRule.onNodeWithTag("season_menu").assertDoesNotExist()
     }
 }
