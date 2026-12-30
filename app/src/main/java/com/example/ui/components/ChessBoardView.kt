@@ -6,7 +6,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import com.example.R
@@ -33,6 +36,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,6 +51,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.Fill
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -108,6 +115,16 @@ fun ChessBoardView(
         ChessEngine.findKing(state, state.turn)
     } else null
 
+    // The position shown before this one, so a single move can be played out rather than jumped to.
+    val shown = remember { arrayOfNulls<BoardState>(1) }
+    val transition = remember(state) { moveTransition(shown[0], state, lastMove).also { shown[0] = state } }
+    val clock = remember(state) { Animatable(0f) }
+    LaunchedEffect(clock) {
+        val duration = transition?.durationMs ?: return@LaunchedEffect
+        clock.animateTo(duration.toFloat(), tween(duration, easing = LinearEasing))
+    }
+    val sliding by remember(clock) { derivedStateOf { transition != null && clock.value < SLIDE_MS } }
+
     Surface(
         modifier = modifier
             .fillMaxWidth()
@@ -119,164 +136,188 @@ fun ChessBoardView(
     ) {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val sqSize = maxWidth / 8
-            Column(
-                modifier = Modifier.fillMaxSize().drawWithContent {
-                    drawContent()
-                    // Faint enough to leave pieces and highlights readable.
-                    if (starBoard) drawStar(center, size.minDimension * 0.24f, Color(0x66FFD24A))
-                }
-            ) {
-                for (displayRow in 0..7) {
-                    Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                        for (displayCol in 0..7) {
-                            val row = if (flipped) 7 - displayRow else displayRow
-                            val col = if (flipped) 7 - displayCol else displayCol
-                            val sq = Square(row, col)
-                            val isLight = (row + col) % 2 == 0
-                            val isSelected = selectedSquare == sq
-                            val isLast = lastMove != null && (lastMove.first == sq || lastMove.second == sq)
-                            val isPremove = premove != null && (premove.first == sq || premove.second == sq)
-                            val isPremoveHint = sq in premoveTargets
-                            val isLegal = showLegalHints && sq in legalTargets
-                            val isChecked = inCheckKingSq == sq
-                            val piece = state.pieceAt(sq)
+            Box(Modifier.fillMaxSize().graphicsLayer { translationX = mateShake(transition, clock.value, 5.dp.toPx()) }) {
+                Column(
+                    modifier = Modifier.fillMaxSize().drawWithContent {
+                        drawContent()
+                        // Faint enough to leave pieces and highlights readable.
+                        if (starBoard) drawStar(center, size.minDimension * 0.24f, Color(0x66FFD24A))
+                    }
+                ) {
+                    for (displayRow in 0..7) {
+                        Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                            for (displayCol in 0..7) {
+                                val row = if (flipped) 7 - displayRow else displayRow
+                                val col = if (flipped) 7 - displayCol else displayCol
+                                val sq = Square(row, col)
+                                val isLight = (row + col) % 2 == 0
+                                val isSelected = selectedSquare == sq
+                                val isLast = lastMove != null && (lastMove.first == sq || lastMove.second == sq)
+                                val isPremove = premove != null && (premove.first == sq || premove.second == sq)
+                                val isPremoveHint = sq in premoveTargets
+                                val isLegal = showLegalHints && sq in legalTargets
+                                val isChecked = inCheckKingSq == sq
+                                val piece = state.pieceAt(sq)
 
-                            val bgColor = when {
-                                isPremove -> if (isLight) Color(0xFFE07A5F) else Color(0xFFC14953)
-                                isSelected || isLast -> if (isLight) palette.highlightLight else palette.highlightDark
-                                else -> if (isLight) palette.light else palette.dark
-                            }
-
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxSize()
-                                    .background(bgColor)
-                                    .then(
-                                        if (interactive) Modifier.clickable { onSquareClick(sq) } else Modifier
-                                    )
-                                    .semantics {
-                                        contentDescription = buildString {
-                                            append(sq.toAlgebraic())
-                                            if (piece != null) append(" ${piece.color.name.lowercase()} ${piece.type.name.lowercase()}")
-                                        }
-                                    },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                if (isChecked) {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .background(
-                                                Brush.radialGradient(
-                                                    listOf(BlunderRed.copy(alpha = 0.85f), Color.Transparent)
-                                                )
-                                            )
-                                    )
+                                val bgColor = when {
+                                    isPremove -> if (isLight) Color(0xFFE07A5F) else Color(0xFFC14953)
+                                    isSelected || isLast -> if (isLight) palette.highlightLight else palette.highlightDark
+                                    else -> if (isLight) palette.light else palette.dark
                                 }
 
-                                // Rank / file coordinates
-                                if (showCoordinates && displayCol == 0) {
-                                    Text(
-                                        text = "${8 - row}",
-                                        fontSize = 9.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (isLight) palette.dark else palette.light,
-                                        modifier = Modifier
-                                            .align(Alignment.TopStart)
-                                            .padding(start = 2.dp, top = 1.dp)
-                                    )
-                                }
-                                if (showCoordinates && displayRow == 7) {
-                                    Text(
-                                        text = "${'a' + col}",
-                                        fontSize = 9.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (isLight) palette.dark else palette.light,
-                                        modifier = Modifier
-                                            .align(Alignment.BottomEnd)
-                                            .padding(end = 2.dp, bottom = 0.dp)
-                                    )
-                                }
-
-                                // Piece rendering
-                                if (piece != null) {
-                                    val pieceScale by animateFloatAsState(
-                                        targetValue = if (isSelected) 1.12f else 1f,
-                                        animationSpec = spring(dampingRatio = 0.65f, stiffness = 420f),
-                                        label = "piece_scale"
-                                    )
-                                    ChessPieceGraphic(
-                                        piece = piece,
-                                        style = pieceStyle,
-                                        size = sqSize * 0.86f,
-                                        activeStylePack = activeStylePack,
-                                        packPieceVariant = packPieceVariant,
-                                        modifier = Modifier.scale(pieceScale)
-                                    )
-                                }
-
-                                // Legal move hint
-                                if (isLegal || isPremoveHint) {
-                                    val hintColor = if (isPremoveHint) Color(0xFFF59E0B).copy(alpha = 0.65f) else Color.Black.copy(alpha = 0.28f)
-                                    if (piece != null) {
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxSize()
+                                        .background(bgColor)
+                                        .then(
+                                            if (interactive) Modifier.clickable { onSquareClick(sq) } else Modifier
+                                        )
+                                        .semantics {
+                                            contentDescription = buildString {
+                                                append(sq.toAlgebraic())
+                                                if (piece != null) append(" ${piece.color.name.lowercase()} ${piece.type.name.lowercase()}")
+                                            }
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (isChecked) {
                                         Box(
                                             modifier = Modifier
                                                 .fillMaxSize()
-                                                .padding(2.dp)
-                                                .border(
-                                                    width = 3.5.dp,
-                                                    color = hintColor,
-                                                    shape = CircleShape
+                                                .background(
+                                                    Brush.radialGradient(
+                                                        listOf(BlunderRed.copy(alpha = 0.85f), Color.Transparent)
+                                                    )
                                                 )
                                         )
-                                    } else {
+                                    }
+
+                                    // Rank / file coordinates
+                                    if (showCoordinates && displayCol == 0) {
+                                        Text(
+                                            text = "${8 - row}",
+                                            fontSize = 9.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (isLight) palette.dark else palette.light,
+                                            modifier = Modifier
+                                                .align(Alignment.TopStart)
+                                                .padding(start = 2.dp, top = 1.dp)
+                                        )
+                                    }
+                                    if (showCoordinates && displayRow == 7) {
+                                        Text(
+                                            text = "${'a' + col}",
+                                            fontSize = 9.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (isLight) palette.dark else palette.light,
+                                            modifier = Modifier
+                                                .align(Alignment.BottomEnd)
+                                                .padding(end = 2.dp, bottom = 0.dp)
+                                        )
+                                    }
+
+                                    // Piece rendering. A piece still sliding here is drawn by MoveEffects.
+                                    val arriving = sliding && (sq == transition?.to || sq == transition?.rookTo)
+                                    if (piece != null && !arriving) {
+                                        val pieceScale by animateFloatAsState(
+                                            targetValue = if (isSelected) 1.12f else 1f,
+                                            animationSpec = spring(dampingRatio = 0.65f, stiffness = 420f),
+                                            label = "piece_scale"
+                                        )
+                                        ChessPieceGraphic(
+                                            piece = piece,
+                                            style = pieceStyle,
+                                            size = sqSize * 0.86f,
+                                            activeStylePack = activeStylePack,
+                                            packPieceVariant = packPieceVariant,
+                                            modifier = Modifier.scale(pieceScale)
+                                        )
+                                    }
+
+                                    // Legal move hint
+                                    if (isLegal || isPremoveHint) {
+                                        val hintColor = if (isPremoveHint) Color(0xFFF59E0B).copy(alpha = 0.65f) else Color.Black.copy(alpha = 0.28f)
+                                        if (piece != null) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxSize()
+                                                    .padding(2.dp)
+                                                    .border(
+                                                        width = 3.5.dp,
+                                                        color = hintColor,
+                                                        shape = CircleShape
+                                                    )
+                                            )
+                                        } else {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(sqSize * 0.30f)
+                                                    .clip(CircleShape)
+                                                    .background(hintColor)
+                                            )
+                                        }
+                                    }
+
+                                    // Move classification badge (!!, !, ?!, ?, ??, or custom "Tricky?")
+                                    val badgeText = when {
+                                        customMoveBadge != null && customMoveBadge.first == sq -> customMoveBadge.second
+                                        moveBadge != null && moveBadge.first == sq && moveBadge.second.badge.isNotEmpty() -> moveBadge.second.badge
+                                        else -> ""
+                                    }
+                                    if (badgeText.isNotEmpty()) {
+                                        val badgeColor = if (customMoveBadge != null && customMoveBadge.first == sq && customMoveBadgeColor != null) {
+                                            customMoveBadgeColor
+                                        } else {
+                                            moveBadge?.second?.badgeColor() ?: BrilliantTeal
+                                        }
+                                        val isWide = badgeText.length > 2
                                         Box(
                                             modifier = Modifier
-                                                .size(sqSize * 0.30f)
-                                                .clip(CircleShape)
-                                                .background(hintColor)
-                                        )
-                                    }
-                                }
-
-                                // Move classification badge (!!, !, ?!, ?, ??, or custom "Tricky?")
-                                val badgeText = when {
-                                    customMoveBadge != null && customMoveBadge.first == sq -> customMoveBadge.second
-                                    moveBadge != null && moveBadge.first == sq && moveBadge.second.badge.isNotEmpty() -> moveBadge.second.badge
-                                    else -> ""
-                                }
-                                if (badgeText.isNotEmpty()) {
-                                    val badgeColor = if (customMoveBadge != null && customMoveBadge.first == sq && customMoveBadgeColor != null) {
-                                        customMoveBadgeColor
-                                    } else {
-                                        moveBadge?.second?.badgeColor() ?: BrilliantTeal
-                                    }
-                                    val isWide = badgeText.length > 2
-                                    Box(
-                                        modifier = Modifier
-                                            .align(Alignment.TopEnd)
-                                            .offset(x = if (isWide) 6.dp else 2.dp, y = (-4).dp)
-                                            .then(
-                                                if (isWide) Modifier.clip(RoundedCornerShape(8.dp))
-                                                else Modifier.size(20.dp).clip(CircleShape)
+                                                .align(Alignment.TopEnd)
+                                                .offset(x = if (isWide) 6.dp else 2.dp, y = (-4).dp)
+                                                .then(
+                                                    if (isWide) Modifier.clip(RoundedCornerShape(8.dp))
+                                                    else Modifier.size(20.dp).clip(CircleShape)
+                                                )
+                                                .background(badgeColor)
+                                                .border(1.5.dp, Color.White, if (isWide) RoundedCornerShape(8.dp) else CircleShape)
+                                                .then(if (isWide) Modifier.padding(horizontal = 4.dp, vertical = 2.dp) else Modifier),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = badgeText,
+                                                fontSize = if (isWide) 7.5.sp else 9.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = Color.White,
+                                                lineHeight = 9.sp,
+                                                maxLines = 1
                                             )
-                                            .background(badgeColor)
-                                            .border(1.5.dp, Color.White, if (isWide) RoundedCornerShape(8.dp) else CircleShape)
-                                            .then(if (isWide) Modifier.padding(horizontal = 4.dp, vertical = 2.dp) else Modifier),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text(
-                                            text = badgeText,
-                                            fontSize = if (isWide) 7.5.sp else 9.sp,
-                                            fontWeight = FontWeight.ExtraBold,
-                                            color = Color.White,
-                                            lineHeight = 9.sp,
-                                            maxLines = 1
-                                        )
+                                        }
                                     }
                                 }
                             }
+                        }
+                    }
+                }
+                if (transition != null) {
+                    MoveEffects(
+                        transition = transition,
+                        clock = { clock.value },
+                        sliding = sliding,
+                        square = sqSize,
+                        flipped = flipped,
+                        tint = effectTint(activeStylePack)
+                    ) { moving, pieceModifier ->
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            ChessPieceGraphic(
+                                piece = moving,
+                                style = pieceStyle,
+                                size = sqSize * 0.86f,
+                                activeStylePack = activeStylePack,
+                                packPieceVariant = packPieceVariant,
+                                modifier = pieceModifier
+                            )
                         }
                     }
                 }

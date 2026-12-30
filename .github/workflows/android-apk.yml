@@ -250,6 +250,23 @@ jobs:
                   f.write('BUILD_TYPE=debug\n')
           PY
 
+      - name: Run unit tests
+        env:
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          sed -i 's/\r$//' gradlew
+          chmod +x gradlew
+          set +e
+          ./gradlew :app:testDebugUnitTest --no-daemon --no-configuration-cache 2>&1 | tee /tmp/test.log
+          TEST_STATUS=${PIPESTATUS[0]}
+          set -e
+          if [ "$TEST_STATUS" -ne 0 ]; then
+            ERR_SUMMARY="$(grep -E -m 20 '^(e: |Caused by:|Execution failed)|FAILED|Exception:|Error:' /tmp/test.log | head -c 3000 | tr '\n' ' ' || true)"
+            echo "::error title=Unit tests failed::${ERR_SUMMARY:-see the step log}"
+            exit "$TEST_STATUS"
+          fi
+
       - name: Build APK
         env:
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}

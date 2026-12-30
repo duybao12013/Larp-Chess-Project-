@@ -75,6 +75,8 @@ import com.example.ui.LarpStrings
 import com.example.ui.SfxType
 import com.example.ui.components.AvatarImage
 import com.example.ui.components.ChessBoardView
+import com.example.ui.components.GameResultBanner
+import com.example.ui.components.resultReasonText
 import com.example.ui.components.BoxStickerPop
 import com.example.ui.components.CoachReactionBar
 import com.example.ui.components.LiemEmojiButton
@@ -346,10 +348,15 @@ fun LocalGameScreen(
     LaunchedEffect(state, vsAi, isGameOver) {
         if (vsAi && !isGameOver && state.turn != userColor) {
             aiThinking = true
-            delay(320)
+            val position = state
+            val earlier = historyStates.toList()
+            val botClockMs = if (userColor == PieceColor.WHITE) blackClockMs else whiteClockMs
+            val startedAt = System.nanoTime()
             val botMove = withContext(Dispatchers.Default) {
-                ChessAiAndAnalyzer.pickBestMoveForBot(state, bot)
+                ChessAiAndAnalyzer.pickBestMoveForBot(position, bot, earlier, botClockMs)
             }
+            // A short pause when the answer is instant, so it does not land on top of your own move.
+            delay((350L - (System.nanoTime() - startedAt) / 1_000_000L).coerceAtLeast(0L))
             aiThinking = false
             if (botMove != null && !isGameOver) {
                 executeMove(botMove, isOpponentMove = true)
@@ -570,11 +577,47 @@ fun LocalGameScreen(
             )
         }
 
+        val winner = when {
+            resignedBy != null -> resignedBy!!.opposite()
+            timedOutColor != null -> timedOutColor!!.opposite()
+            status == GameStatus.CHECKMATE_WHITE_WINS -> PieceColor.WHITE
+            status == GameStatus.CHECKMATE_BLACK_WINS -> PieceColor.BLACK
+            else -> null
+        }
+        // The LQL pack celebrates a checkmate win over a bot in its own way.
+        var celebrated = false
         if (activeStylePack == LarpStylePack.LE_QUANG_LIEM) {
             sticker?.let { BoxStickerPop(it, { sticker = null }, Modifier.align(Alignment.Center)) }
             val won = (status == GameStatus.CHECKMATE_WHITE_WINS && playerIsWhite) ||
                 (status == GameStatus.CHECKMATE_BLACK_WINS && !playerIsWhite)
-            if (vsAi && won) LiemVictory(Modifier.matchParentSize())
+            if (vsAi && won) {
+                LiemVictory(Modifier.matchParentSize())
+                celebrated = true
+            }
+        }
+        if (isGameOver && !celebrated) {
+            val reason = when {
+                resignedBy != null -> "RESIGNATION"
+                timedOutColor != null -> "TIMEOUT"
+                else -> status.name
+            }
+            GameResultBanner(
+                outcome = when {
+                    winner == null -> 0
+                    !vsAi || winner == userColor -> 1
+                    else -> -1
+                },
+                title = when {
+                    winner == null -> strings.draw
+                    vsAi -> if (winner == userColor) strings.youWin else strings.youLose
+                    else -> {
+                        val name = if (winner == PieceColor.WHITE) strings.white else strings.black
+                        if (strings.isVi) "$name thắng" else "$name wins"
+                    }
+                },
+                detail = resultReasonText(reason, strings.isVi),
+                modifier = Modifier.matchParentSize()
+            )
         }
         }
 
@@ -754,7 +797,7 @@ fun LocalGameScreen(
                 GameActionBtn(Icons.Rounded.Lightbulb, strings.hint, Modifier.weight(1f)) {
                     scope.launch {
                         val (best, _) = withContext(Dispatchers.Default) {
-                            ChessAiAndAnalyzer.findBestMoveAndEval(state, depth = 2)
+                            ChessAiAndAnalyzer.findBestMoveAndEval(state)
                         }
                         if (best != null) hintMove = best.from to best.to
                     }

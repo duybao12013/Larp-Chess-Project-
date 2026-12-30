@@ -26,8 +26,6 @@ data class BotProfile(
     val displayName: String,
     val category: BotCategory,
     val elo: Int,
-    val depth: Int,
-    val jitterCp: Int,
     val style: BotStyle,
     val bioEn: String,
     val bioVi: String,

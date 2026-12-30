@@ -7,195 +7,115 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.random.Random
 
+/** How a bot of a given rating thinks: how far ahead, for how long and how often it slips. */
+internal data class BotStrength(
+    /** Plies to look ahead. A fraction is the chance of looking one further on a given move. */
+    val depth: Double,
+    val timeMs: Long,
+    /** Random amount added to or taken from each move's score, in centipawns. */
+    val noiseCp: Int,
+    /** Chance of playing any legal move without a second thought. */
+    val slipChance: Double,
+    /** Chance of following captures to the end. Without it the bot misjudges exchanges. */
+    val quiescenceChance: Double
+)
+
+/** Reads a value off a line drawn through (rating, value) points. */
+private fun ramp(elo: Int, vararg points: Pair<Int, Double>): Double {
+    var (x0, y0) = points.first()
+    for ((x1, y1) in points) {
+        if (elo <= x1) return if (x1 == x0) y1 else y0 + (y1 - y0) * (elo - x0).coerceAtLeast(0) / (x1 - x0)
+        x0 = x1
+        y0 = y1
+    }
+    return y0
+}
+
+internal fun botStrength(elo: Int): BotStrength = BotStrength(
+    depth = if (elo >= 2650) 40.0 else ramp(elo, 700 to 1.0, 1000 to 1.3, 1250 to 1.9, 1500 to 2.3, 1850 to 3.0, 2150 to 4.0, 2400 to 5.0, 2600 to 7.0),
+    timeMs = ramp(elo, 900 to 200.0, 1800 to 500.0, 2400 to 900.0, 2650 to 1300.0, 2750 to 1800.0).toLong(),
+    noiseCp = ramp(elo, 250 to 330.0, 450 to 270.0, 700 to 210.0, 950 to 135.0, 1200 to 90.0, 1500 to 50.0, 1800 to 30.0, 2100 to 16.0, 2400 to 8.0, 2600 to 0.0).toInt(),
+    slipChance = ramp(elo, 250 to 0.35, 450 to 0.25, 700 to 0.15, 950 to 0.08, 1200 to 0.04, 1500 to 0.01, 1700 to 0.0),
+    quiescenceChance = ramp(elo, 550 to 0.0, 1100 to 1.0)
+)
+
 object ChessAiAndAnalyzer {
 
-    private val pawnPst = intArrayOf(
-        0,  0,  0,  0,  0,  0,  0,  0,
-        50, 50, 50, 50, 50, 50, 50, 50,
-        10, 10, 20, 30, 30, 20, 10, 10,
-        5,  5, 10, 27, 27, 10,  5,  5,
-        0,  0,  0, 24, 24,  0,  0,  0,
-        5, -5,-10,  0,  0,-10, -5,  5,
-        5, 10, 10,-20,-20, 10, 10,  5,
-        0,  0,  0,  0,  0,  0,  0,  0
-    )
+    private const val CHECK_BONUS = 45
 
-    private val knightPst = intArrayOf(
-        -50,-40,-30,-30,-30,-30,-40,-50,
-        -40,-20,  0,  0,  0,  0,-20,-40,
-        -30,  0, 10, 15, 15, 10,  0,-30,
-        -30,  5, 15, 20, 20, 15,  5,-30,
-        -30,  0, 15, 20, 20, 15,  0,-30,
-        -30,  5, 10, 15, 15, 10,  5,-30,
-        -40,-20,  0,  5,  5,  0,-20,-40,
-        -50,-40,-30,-30,-30,-30,-40,-50
-    )
+    /** A little variety in the first moves, so strong bots do not repeat one opening forever. */
+    private const val OPENING_MOVES = 6
+    private const val OPENING_NOISE = 18
 
-    private val bishopPst = intArrayOf(
-        -20,-10,-10,-10,-10,-10,-10,-20,
-        -10,  0,  0,  0,  0,  0,  0,-10,
-        -10,  0,  5, 10, 10,  5,  0,-10,
-        -10,  5,  5, 10, 10,  5,  5,-10,
-        -10,  0, 10, 10, 10, 10,  0,-10,
-        -10, 10, 10, 10, 10, 10, 10,-10,
-        -10,  5,  0,  0,  0,  0,  5,-10,
-        -20,-10,-10,-10,-10,-10,-10,-20
-    )
-
-    private val rookPst = intArrayOf(
-        0,  0,  0,  0,  0,  0,  0,  0,
-        5, 10, 10, 10, 10, 10, 10,  5,
-        -5,  0,  0,  0,  0,  0,  0, -5,
-        -5,  0,  0,  0,  0,  0,  0, -5,
-        -5,  0,  0,  0,  0,  0,  0, -5,
-        -5,  0,  0,  0,  0,  0,  0, -5,
-        -5,  0,  0,  0,  0,  0,  0, -5,
-        0,  0,  0,  5,  5,  0,  0,  0
-    )
-
-    private val queenPst = intArrayOf(
-        -20,-10,-10, -5, -5,-10,-10,-20,
-        -10,  0,  0,  0,  0,  0,  0,-10,
-        -10,  0,  5,  5,  5,  5,  0,-10,
-        -5,  0,  5,  5,  5,  5,  0, -5,
-        0,  0,  5,  5,  5,  5,  0, -5,
-        -10,  5,  5,  5,  5,  5,  0,-10,
-        -10,  0,  5,  0,  0,  0,  0,-10,
-        -20,-10,-10, -5, -5,-10,-10,-20
-    )
-
-    private val kingPst = intArrayOf(
-        -30,-40,-40,-50,-50,-40,-40,-30,
-        -30,-40,-40,-50,-50,-40,-40,-30,
-        -30,-40,-40,-50,-50,-40,-40,-30,
-        -30,-40,-40,-50,-50,-40,-40,-30,
-        -20,-30,-30,-40,-40,-30,-30,-20,
-        -10,-20,-20,-20,-20,-20,-20,-10,
-        20, 20,  0,  0,  0,  0, 20, 20,
-        20, 30, 10,  0,  0, 10, 30, 20
-    )
-
-    /** Evaluation from White's perspective in centipawns. */
-    fun evaluateBoard(state: BoardState): Int {
-        var score = 0
-        for (r in 0..7) {
-            for (c in 0..7) {
-                val p = state.board[r][c] ?: continue
-                val idx = if (p.color == PieceColor.WHITE) r * 8 + c else (7 - r) * 8 + c
-                val pst = when (p.type) {
-                    PieceType.PAWN -> pawnPst[idx]
-                    PieceType.KNIGHT -> knightPst[idx]
-                    PieceType.BISHOP -> bishopPst[idx]
-                    PieceType.ROOK -> rookPst[idx]
-                    PieceType.QUEEN -> queenPst[idx]
-                    PieceType.KING -> kingPst[idx]
-                }
-                val pieceScore = p.type.value + pst
-                score += if (p.color == PieceColor.WHITE) pieceScore else -pieceScore
-            }
-        }
-        return score
-    }
-
-    private fun orderMoves(state: BoardState, moves: List<ChessMove>): List<ChessMove> =
-        moves.sortedByDescending { move ->
-            var s = 0
-            if (move.isCapture) {
-                val victim = state.pieceAt(move.to)?.type?.value ?: 100
-                val attacker = state.pieceAt(move.from)?.type?.value ?: 100
-                s += 10 * victim - attacker
-            }
-            if (move.promotion != null) s += move.promotion.value
-            if (move.isCastleKingSide || move.isCastleQueenSide) s += 60
-            s
-        }
-
-    private fun negamax(state: BoardState, depth: Int, alphaInit: Int, beta: Int, qDepth: Int = 4): Int {
-        if (depth <= 0) return quiescence(state, alphaInit, beta, qDepth)
-        var alpha = alphaInit
-        var best = -30000
-        var anyLegal = false
-        // Pseudo-legal moves checked after applying: each move is applied once.
-        for (move in orderMoves(state, ChessEngine.generatePseudoMoves(state))) {
-            val next = ChessEngine.applyMove(state, move)
-            if (ChessEngine.isInCheck(next, state.turn)) continue
-            anyLegal = true
-            val score = -negamax(next, depth - 1, -beta, -alpha, qDepth)
-            if (score > best) best = score
-            if (score > alpha) alpha = score
-            if (alpha >= beta) break
-        }
-        if (!anyLegal) return if (ChessEngine.isInCheck(state, state.turn)) -29000 - depth else 0
-        return best
-    }
-
-    /** Plays out captures so a half-finished exchange is not scored as won material. */
-    private fun quiescence(state: BoardState, alphaInit: Int, beta: Int, depth: Int): Int {
-        val raw = evaluateBoard(state)
-        val standPat = if (state.turn == PieceColor.WHITE) raw else -raw
-        if (standPat >= beta || depth == 0) return standPat
-        var alpha = maxOf(alphaInit, standPat)
-        for (move in orderMoves(state, ChessEngine.generatePseudoMoves(state).filter { it.isCapture })) {
-            val next = ChessEngine.applyMove(state, move)
-            if (ChessEngine.isInCheck(next, state.turn)) continue
-            val score = -quiescence(next, -beta, -alpha, depth - 1)
-            if (score >= beta) return score
-            if (score > alpha) alpha = score
-        }
-        return alpha
-    }
-
-    fun pickBestMove(state: BoardState, difficulty: AiDifficulty): ChessMove? {
+    /**
+     * Picks a move shaped by a bot's Elo strength and playing style.
+     * [earlier] are the game's previous positions and [clockMs] the bot's time left, if it is timed.
+     */
+    fun pickBestMoveForBot(
+        state: BoardState,
+        bot: BotProfile,
+        earlier: List<BoardState> = emptyList(),
+        clockMs: Long = -1L,
+        random: Random = Random.Default
+    ): ChessMove? {
         val legal = ChessEngine.generateLegalMoves(state)
-        if (legal.isEmpty()) return null
-        if (legal.size == 1) return legal.first()
+        if (legal.size <= 1) return legal.firstOrNull()
 
-        val scored = orderMoves(state, legal).map { move ->
-            val next = ChessEngine.applyMove(state, move)
-            val rawScore = -negamax(next, difficulty.depth - 1, -30000, 30000, qDepth = 0)
-            val jitter = if (difficulty.jitterCp > 0) Random.nextInt(-difficulty.jitterCp, difficulty.jitterCp + 1) else 0
-            move to (rawScore + jitter)
-        }.sortedByDescending { it.second }
+        val strength = botStrength(bot.elo)
+        // A bot short of time moves faster, like a player would.
+        val budget = if (clockMs < 0) strength.timeMs else min(strength.timeMs, max(40L, clockMs / 30))
+        val noise = if (state.fullMoveNumber <= OPENING_MOVES) max(strength.noiseCp, OPENING_NOISE) else strength.noiseCp
+        // Style counts for less the stronger the bot is.
+        val styleWeight = when {
+            bot.elo < 1800 -> 1.0
+            bot.elo < 2400 -> 0.5
+            else -> 0.25
+        }
+        val styleReach = max(0, bot.style.captureBonus) + bot.style.centerBonus + CHECK_BONUS
+        val margin = 2 * noise + (styleReach * styleWeight).toInt()
+        val whole = strength.depth.toInt()
+        val depth = if (random.nextDouble() < strength.depth - whole) whole + 1 else whole
+        val limits = SearchLimits(depth, budget, quiescence = random.nextDouble() < strength.quiescenceChance)
+        val result = ChessSearch.search(state, limits, earlier, margin) ?: return null
 
-        return scored.firstOrNull()?.first
+        // Beginners can slip even with a mate on the board; everyone else plays a mate they have seen.
+        if (random.nextDouble() < strength.slipChance) return result.moves.random(random)
+        if (result.score > ChessSearch.MATE_BOUND) return result.best
+
+        val chosen = result.moves.indices
+            .filter { result.scores[it] >= result.score - margin }
+            .maxByOrNull { i ->
+                val jitter = if (noise > 0) random.nextInt(-noise, noise + 1) else 0
+                result.scores[i] + (styleBonus(state, result.moves[i], bot.style) * styleWeight).toInt() + jitter
+            }
+        return chosen?.let { result.moves[it] } ?: result.best
     }
 
-    /** Picks a move shaped by a BotProfile's Elo strength and playstyle bonuses. */
-    fun pickBestMoveForBot(state: BoardState, bot: BotProfile): ChessMove? {
-        val legal = ChessEngine.generateLegalMoves(state)
-        if (legal.isEmpty()) return null
-        if (legal.size == 1) return legal.first()
-
-        val scored = orderMoves(state, legal).map { move ->
+    private fun styleBonus(state: BoardState, move: ChessMove, style: BotStyle): Int {
+        var bonus = 0
+        if (move.isCapture) bonus += style.captureBonus
+        if (move.to.row in 2..5 && move.to.col in 2..5) bonus += style.centerBonus
+        if (style == BotStyle.AGGRESSIVE) {
             val next = ChessEngine.applyMove(state, move)
-            val rawScore = -negamax(next, bot.depth - 1, -30000, 30000, qDepth = 0)
-            var styleBonus = 0
-            if (move.isCapture) styleBonus += bot.style.captureBonus
-            if (move.to.row in 2..5 && move.to.col in 2..5) styleBonus += bot.style.centerBonus
-            if (bot.style == BotStyle.AGGRESSIVE && ChessEngine.isInCheck(next, next.turn)) styleBonus += 45
-            val jitter = if (bot.jitterCp > 0) Random.nextInt(-bot.jitterCp, bot.jitterCp + 1) else 0
-            move to (rawScore + styleBonus + jitter)
-        }.sortedByDescending { it.second }
-
-        return scored.firstOrNull()?.first
+            if (ChessEngine.isInCheck(next, next.turn)) bonus += CHECK_BONUS
+        }
+        return bonus
     }
 
     /** Lightweight evaluation of a single played move for live sideline coaching. */
     fun evaluateSingleMove(before: BoardState, move: ChessMove): Pair<MoveClassification, String?> {
         val playedBy = before.turn
-        val (bestMove, bestWhiteEval) = findBestMoveAndEval(before, depth = 2)
+        val (bestMove, bestWhiteEval) = findBestMoveAndEval(before, depth = 7, maxNodes = 80_000, timeMs = 500)
         val bestSan = bestMove?.let { ChessEngine.toSan(before, it) }
 
         val after = ChessEngine.applyMove(before, move)
-        val evalAfterRaw = evaluateBoard(after)
-        val (_, evalAfterWhite) = findBestMoveAndEval(after, depth = 1)
-        val combinedAfter = if (abs(evalAfterWhite) > 20000) evalAfterWhite else (evalAfterRaw + evalAfterWhite) / 2
+        val (_, evalAfterWhite) = findBestMoveAndEval(after, depth = 6, maxNodes = 80_000, timeMs = 500)
 
         val advBefore = if (playedBy == PieceColor.WHITE) bestWhiteEval else -bestWhiteEval
-        val advAfter = if (playedBy == PieceColor.WHITE) combinedAfter else -combinedAfter
+        val advAfter = if (playedBy == PieceColor.WHITE) evalAfterWhite else -evalAfterWhite
         val cpLoss = max(0, advBefore - advAfter)
 
-        val isSac = isMaterialSacrifice(before, move, combinedAfter, playedBy)
+        val isSac = isMaterialSacrifice(before, move, evalAfterWhite, playedBy)
         val classification = when {
             bestMove != null && move.toUci() == bestMove.toUci() && isSac -> MoveClassification.BRILLIANT
             cpLoss <= 22 || (bestMove != null && move.toUci() == bestMove.toUci()) -> MoveClassification.BEST
@@ -207,26 +127,24 @@ object ChessAiAndAnalyzer {
         return classification to if (classification == MoveClassification.BEST || classification == MoveClassification.BRILLIANT) null else bestSan
     }
 
-    fun findBestMoveAndEval(state: BoardState, depth: Int = 2): Pair<ChessMove?, Int> {
-        val legal = ChessEngine.generateLegalMoves(state)
-        if (legal.isEmpty()) {
-            val eval = if (ChessEngine.isInCheck(state, state.turn)) {
-                if (state.turn == PieceColor.WHITE) -29000 else 29000
-            } else 0
+    /** The best move and the evaluation from White's point of view. */
+    fun findBestMoveAndEval(
+        state: BoardState,
+        depth: Int = 8,
+        maxNodes: Long = 200_000,
+        timeMs: Long = 900
+    ): Pair<ChessMove?, Int> {
+        val result = ChessSearch.search(state, SearchLimits(depth, timeMs, maxNodes))
+        if (result == null) {
+            val eval = when {
+                !ChessEngine.isInCheck(state, state.turn) -> 0
+                state.turn == PieceColor.WHITE -> -ChessSearch.MATE
+                else -> ChessSearch.MATE
+            }
             return null to eval
         }
-        var bestMove: ChessMove? = null
-        var bestScore = -30000
-        for (move in orderMoves(state, legal)) {
-            val next = ChessEngine.applyMove(state, move)
-            val score = -negamax(next, depth - 1, -30000, -bestScore)
-            if (score > bestScore) {
-                bestScore = score
-                bestMove = move
-            }
-        }
-        val whitePerspective = if (state.turn == PieceColor.WHITE) bestScore else -bestScore
-        return bestMove to whitePerspective
+        val whitePerspective = if (state.turn == PieceColor.WHITE) result.score else -result.score
+        return result.best to whitePerspective
     }
 
     fun analyzeMovesSan(movesSan: List<String>, startFen: String = ChessEngine.START_FEN): GameAnalysisResult {
@@ -242,8 +160,9 @@ object ChessAiAndAnalyzer {
 
         // Each position is searched once, spread over the phone's CPU cores.
         val pool = Executors.newFixedThreadPool(Runtime.getRuntime().availableProcessors().coerceIn(1, 6))
+        // Node limits rather than time limits, so the same game gets the same report every time.
         val evals = try {
-            pool.invokeAll(states.map { s -> Callable { findBestMoveAndEval(s, depth = 3) } }).map { it.get() }
+            pool.invokeAll(states.map { s -> Callable { findBestMoveAndEval(s, depth = 8, maxNodes = 12_000, timeMs = 3_000) } }).map { it.get() }
         } finally {
             pool.shutdown()
         }

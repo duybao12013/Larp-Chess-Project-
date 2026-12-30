@@ -5,6 +5,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -62,6 +63,8 @@ import com.example.ui.ChessFeedback
 import com.example.ui.LarpStrings
 import com.example.ui.SfxType
 import com.example.ui.components.ChessBoardView
+import com.example.ui.components.GameResultBanner
+import com.example.ui.components.resultReasonText
 import com.example.ui.components.PlayerRankBadges
 import com.example.ui.theme.BlunderRed
 import com.example.ui.theme.ChampGold
@@ -99,6 +102,8 @@ fun OnlineGameScreen(
     var settledOutcome by remember(matchId) { mutableStateOf<OnlineEloOutcome?>(null) }
     var lastObservedMoveCount by remember(matchId) { mutableStateOf(-1) }
     var lastObservedStatus by remember(matchId) { mutableStateOf("") }
+    // Set when the game ends while this screen is open, so reopening an old game announces nothing.
+    var justFinished by remember(matchId) { mutableStateOf(false) }
     var premove by remember(matchId) { mutableStateOf<Pair<Square, Square>?>(null) }
     var premoveSelectedSq by remember(matchId) { mutableStateOf<Square?>(null) }
 
@@ -171,6 +176,7 @@ fun OnlineGameScreen(
             }
         }
         if (prevStatus.isNotBlank() && prevStatus != "FINISHED" && m.status == "FINISHED" && m.resultReason != "CANCELLED") {
+            justFinished = true
             val iWon = m.winnerUid == currentUid
             if (iWon) {
                 feedback.playWin(
@@ -394,121 +400,139 @@ fun OnlineGameScreen(
             LarpStylePack.MAGNUS_CARLSEN -> prefs.magnusPieceStyle
             LarpStylePack.LE_QUANG_LIEM, LarpStylePack.NONE -> 0
         }
-        ChessBoardView(
-            state = state,
-            boardTheme = prefs.boardTheme,
-            pieceStyle = prefs.pieceStyle,
-            flipped = flipped,
-            selectedSquare = if (isMyTurn) selectedSq else premoveSelectedSq,
-            legalTargets = if (isMyTurn) legalTargets else emptySet(),
-            lastMove = lastPair,
-            showLegalHints = prefs.showLegalMoves,
-            interactive = m.status == "ACTIVE" && !flagged,
-            activeStylePack = activeStylePack,
-            packPieceVariant = packPieceVariant,
-            premove = premove,
-            onSquareClick = { sq ->
-                if (!isMyTurn) {
-                    val existing = premove
-                    if (existing != null && (existing.first == sq || existing.second == sq) && premoveSelectedSq == null) {
-                        premove = null
-                        return@ChessBoardView
-                    }
-                    val pSel = premoveSelectedSq
-                    if (pSel != null) {
-                        val tp = state.pieceAt(sq)
-                        if (sq == pSel) {
-                            premoveSelectedSq = null
-                        } else if (tp != null && tp.color == myColor) {
+        Box {
+            ChessBoardView(
+                state = state,
+                boardTheme = prefs.boardTheme,
+                pieceStyle = prefs.pieceStyle,
+                flipped = flipped,
+                selectedSquare = if (isMyTurn) selectedSq else premoveSelectedSq,
+                legalTargets = if (isMyTurn) legalTargets else emptySet(),
+                lastMove = lastPair,
+                showLegalHints = prefs.showLegalMoves,
+                interactive = m.status == "ACTIVE" && !flagged,
+                activeStylePack = activeStylePack,
+                packPieceVariant = packPieceVariant,
+                premove = premove,
+                onSquareClick = { sq ->
+                    if (!isMyTurn) {
+                        val existing = premove
+                        if (existing != null && (existing.first == sq || existing.second == sq) && premoveSelectedSq == null) {
+                            premove = null
+                            return@ChessBoardView
+                        }
+                        val pSel = premoveSelectedSq
+                        if (pSel != null) {
+                            val tp = state.pieceAt(sq)
+                            if (sq == pSel) {
+                                premoveSelectedSq = null
+                            } else if (tp != null && tp.color == myColor) {
+                                premoveSelectedSq = sq
+                            } else {
+                                premove = pSel to sq
+                                premoveSelectedSq = null
+                                feedback.playEffect(SfxType.PREMOVE, prefs.soundEnabled, prefs.vibrationEnabled)
+                            }
+                            return@ChessBoardView
+                        }
+                        val pc = state.pieceAt(sq)
+                        if (pc != null && pc.color == myColor) {
                             premoveSelectedSq = sq
                         } else {
-                            premove = pSel to sq
+                            premove = null
                             premoveSelectedSq = null
-                            feedback.playEffect(SfxType.PREMOVE, prefs.soundEnabled, prefs.vibrationEnabled)
                         }
                         return@ChessBoardView
                     }
-                    val pc = state.pieceAt(sq)
-                    if (pc != null && pc.color == myColor) {
-                        premoveSelectedSq = sq
-                    } else {
-                        premove = null
-                        premoveSelectedSq = null
-                    }
-                    return@ChessBoardView
-                }
-                val sel = selectedSq
-                if (sel != null) {
-                    val move = ChessEngine.generateLegalMovesForSquare(state, sel).firstOrNull { it.to == sq }
-                    if (move != null) {
-                        val next = ChessEngine.applyMove(state, move)
-                        val st = ChessEngine.gameStatus(next)
-                        val nextFen = ChessEngine.toFen(next)
-                        val allUci = (if (m.movesUci.isBlank()) move.toUci() else "${m.movesUci} ${move.toUci()}")
-                        val winnerUid = when (st) {
-                            GameStatus.CHECKMATE_WHITE_WINS -> m.whiteUid
-                            GameStatus.CHECKMATE_BLACK_WINS -> m.guestUid
-                            else -> ""
+                    val sel = selectedSq
+                    if (sel != null) {
+                        val move = ChessEngine.generateLegalMovesForSquare(state, sel).firstOrNull { it.to == sq }
+                        if (move != null) {
+                            val next = ChessEngine.applyMove(state, move)
+                            val st = ChessEngine.gameStatus(next)
+                            val nextFen = ChessEngine.toFen(next)
+                            val allUci = (if (m.movesUci.isBlank()) move.toUci() else "${m.movesUci} ${move.toUci()}")
+                            val winnerUid = when (st) {
+                                GameStatus.CHECKMATE_WHITE_WINS -> m.whiteUid
+                                GameStatus.CHECKMATE_BLACK_WINS -> m.guestUid
+                                else -> ""
+                            }
+                            selectedSq = null
+                            legalTargets = emptySet()
+                            val useWittyMove = activeStylePack == LarpStylePack.WITTY_ALIEN && prefs.wittySoundEnabled
+                            val useLevyMove = activeStylePack == LarpStylePack.LEVY_ROZMAN && prefs.levySoundEnabled
+                            feedback.playMove(
+                                prefs.soundEnabled,
+                                prefs.vibrationEnabled,
+                                isCapture = move.isCapture,
+                                isCheck = st == GameStatus.CHECK || st.isGameOver,
+                                isCastle = move.isCastleKingSide || move.isCastleQueenSide,
+                                isPromotion = move.promotion != null,
+                                isOpponent = false,
+                                customMoveSoundPath = if (allowCustomSounds) prefs.customMoveSoundPath else "",
+                                useWittyAlienMove = useWittyMove,
+                                useLevyMove = useLevyMove
+                            )
+                            if (st.isGameOver) {
+                                if (winnerUid == currentUid) {
+                                    feedback.playWin(
+                                        soundEnabled = prefs.soundEnabled,
+                                        vibrationEnabled = prefs.vibrationEnabled,
+                                        customWinSoundPath = if (allowCustomSounds) prefs.customWinSoundPath else "",
+                                        useWittyAlienWin = activeStylePack == LarpStylePack.WITTY_ALIEN && prefs.wittySoundEnabled
+                                    )
+                                } else {
+                                    val endSfx = if (winnerUid.isBlank()) SfxType.GAME_DRAW else SfxType.GAME_LOSE
+                                    feedback.playEffect(endSfx, prefs.soundEnabled, prefs.vibrationEnabled)
+                                }
+                            }
+                            val movedAt = SystemClock.elapsedRealtime()
+                            val whiteLeft = remaining(true, movedAt)
+                            val blackLeft = remaining(false, movedAt)
+                            scope.launch {
+                                repo.submitOnlineMove(
+                                    matchId = m.docId,
+                                    newFen = nextFen,
+                                    movesUci = allUci,
+                                    lastMoveUci = move.toUci(),
+                                    nextTurn = next.turn.name,
+                                    whiteRemainingMs = whiteLeft,
+                                    blackRemainingMs = blackLeft,
+                                    isFinished = st.isGameOver,
+                                    winnerUid = winnerUid,
+                                    resultReason = if (st.isGameOver) st.name else ""
+                                )
+                            }
+                            return@ChessBoardView
                         }
+                    }
+                    val piece = state.pieceAt(sq)
+                    if (piece != null && piece.color == myColor) {
+                        selectedSq = sq
+                        legalTargets = ChessEngine.generateLegalMovesForSquare(state, sq).map { it.to }.toSet()
+                    } else {
                         selectedSq = null
                         legalTargets = emptySet()
-                        val useWittyMove = activeStylePack == LarpStylePack.WITTY_ALIEN && prefs.wittySoundEnabled
-                        val useLevyMove = activeStylePack == LarpStylePack.LEVY_ROZMAN && prefs.levySoundEnabled
-                        feedback.playMove(
-                            prefs.soundEnabled,
-                            prefs.vibrationEnabled,
-                            isCapture = move.isCapture,
-                            isCheck = st == GameStatus.CHECK || st.isGameOver,
-                            isCastle = move.isCastleKingSide || move.isCastleQueenSide,
-                            isPromotion = move.promotion != null,
-                            isOpponent = false,
-                            customMoveSoundPath = if (allowCustomSounds) prefs.customMoveSoundPath else "",
-                            useWittyAlienMove = useWittyMove,
-                            useLevyMove = useLevyMove
-                        )
-                        if (st.isGameOver) {
-                            if (winnerUid == currentUid) {
-                                feedback.playWin(
-                                    soundEnabled = prefs.soundEnabled,
-                                    vibrationEnabled = prefs.vibrationEnabled,
-                                    customWinSoundPath = if (allowCustomSounds) prefs.customWinSoundPath else "",
-                                    useWittyAlienWin = activeStylePack == LarpStylePack.WITTY_ALIEN && prefs.wittySoundEnabled
-                                )
-                            } else {
-                                val endSfx = if (winnerUid.isBlank()) SfxType.GAME_DRAW else SfxType.GAME_LOSE
-                                feedback.playEffect(endSfx, prefs.soundEnabled, prefs.vibrationEnabled)
-                            }
-                        }
-                        val movedAt = SystemClock.elapsedRealtime()
-                        val whiteLeft = remaining(true, movedAt)
-                        val blackLeft = remaining(false, movedAt)
-                        scope.launch {
-                            repo.submitOnlineMove(
-                                matchId = m.docId,
-                                newFen = nextFen,
-                                movesUci = allUci,
-                                lastMoveUci = move.toUci(),
-                                nextTurn = next.turn.name,
-                                whiteRemainingMs = whiteLeft,
-                                blackRemainingMs = blackLeft,
-                                isFinished = st.isGameOver,
-                                winnerUid = winnerUid,
-                                resultReason = if (st.isGameOver) st.name else ""
-                            )
-                        }
-                        return@ChessBoardView
                     }
                 }
-                val piece = state.pieceAt(sq)
-                if (piece != null && piece.color == myColor) {
-                    selectedSq = sq
-                    legalTargets = ChessEngine.generateLegalMovesForSquare(state, sq).map { it.to }.toSet()
-                } else {
-                    selectedSq = null
-                    legalTargets = emptySet()
-                }
+            )
+            if (justFinished && m.status == "FINISHED") {
+                GameResultBanner(
+                    outcome = when {
+                        m.winnerUid.isBlank() -> 0
+                        m.winnerUid == currentUid -> 1
+                        else -> -1
+                    },
+                    title = when {
+                        m.winnerUid.isBlank() -> strings.draw
+                        m.winnerUid == currentUid -> strings.youWin
+                        else -> strings.youLose
+                    },
+                    detail = resultReasonText(m.resultReason, strings.isVi),
+                    modifier = Modifier.matchParentSize()
+                )
             }
-        )
+        }
         if (premove != null && m.status == "ACTIVE") {
             Text(
                 text = if (strings.isVi) "Đã đặt trước: ${premove!!.first.toAlgebraic()} → ${premove!!.second.toAlgebraic()} (chạm để hủy)"
