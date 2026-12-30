@@ -323,7 +323,7 @@ jobs:
           elif [ -n "$VERSION" ]; then
             VERSION="v${VERSION}"
           else
-            VERSION="v1.8"
+            VERSION="v1.8.2"
           fi
           SAFE_VERSION="$(echo "$VERSION" | tr '/ ' '--')"
           OUT_FILE="LarpChess-${SAFE_VERSION}.apk"
@@ -344,25 +344,21 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.RELEASE_TAG }}
-          name: "LarpChess ${{ env.RELEASE_TAG }} — Season 1"
+          name: "LarpChess ${{ env.RELEASE_TAG }} — Bot Engine & Effects"
           body: |
-            ## ♟️👑 LarpChess v1.8 — Season 1
+            ## ♟️⚡ LarpChess v1.8.2 — Bot Engine & Effects
 
-            ### ✨ What's New in v1.8
-            - **Season 1 main menu**: profile card, rank emblem, level bar, wins / games / win streak, coins and diamonds, new tiles and menu effects. English and Vietnamese.
-            - **Shop**: style packs, avatars and effects bought with coins and diamonds earned by playing. Season 1 discounts until 19 Feb 2027.
-            - **Avatars**: a new "Choose Your Avatar" screen with 22 avatars.
-            - **Lê Quang Liêm Pack**: exclusive avatar, red star chess board, in-game stickers and a victory flag effect.
-            - **Economy & levels**: coins from Ladder and online wins, win-streak bonus, daily gift, XP levels, diamonds for new levels, new ranks and first Ladder wins.
-            - **Ladder**: winning now pays 50 to 200 coins depending on the bot, plus streak bonus.
+            ### 🤖 New bot engine
+            - Rebuilt search: bots look much deeper, finish mates and handle endgames far better.
+            - Bot strength now rises smoothly with Elo. Middle and high rated bots are much stronger; the weakest beginners are a bit easier.
+            - Bots play faster when their clock is low.
+            - Coach feedback, hints and game analysis use the new engine.
 
-            ### ⚠️ Changed
-            - **No more free Premium**: the Free Trial and Premium codes are removed. Packs, pro themes and custom sounds are now bought in the Shop.
-            - Admin Console keeps the player Elo editor.
+            ### ✨ New effects
+            - Pieces slide to their squares, including the rook when castling.
+            - Captures burst, checks ripple, checkmate sends a shockwave across the board, promotion lights up.
+            - Win, draw and loss banner over the board.
 
-            ### ℹ️ Notes
-            - No real-money purchases. The wallet and purchases are saved on the device and are lost if the app is uninstalled.
-            - Fan-made packs and avatars, not affiliated with or endorsed by any real player or creator.
           files: ${{ env.APK_FILE }}
           generate_release_notes: true
           make_latest: true
